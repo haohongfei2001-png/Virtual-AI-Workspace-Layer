@@ -78,6 +78,29 @@ try{
     return {state,finish:()=>{const ok=jumps===1&&port.scrollTop===extent-port.clientHeight;surface.dispose(handle);adapter.stop();return ok;}};
    };
   }
+  // The native router can keep an old thread in a non-rendering sibling
+  // of the active split. Its elements still match every raw selector.
+  if(kind==='thread-find'){
+   const area=document.createElement('div'),cached=document.createElement('div'),live=document.createElement('div');
+   const main=port.closest('main'),past=main.cloneNode(true);
+   area.setAttribute('data-app-shell-active-page','');area.style.display='contents';
+   for(const node of [cached,live]){
+    node.setAttribute('data-app-shell-page-surface','');node.setAttribute('data-app-shell-split','');
+    node.style.display='contents';
+   }
+   for(const node of past.querySelectorAll('[id]'))node.removeAttribute('id');
+   cached.style.display='none';main.replaceWith(area);area.append(cached,live);live.append(main);cached.append(past);
+   const current=()=>{const a=adapter.inspect();return a.ok&&a.reading===reading&&a.composer===bar&&a.readingViewport===port&&validSlot(a.returnSlot);};
+   r.cachedThreadExcluded=current();
+   cached.style.display='contents';r.secondRenderedThreadRejected=!adapter.inspect().ok;
+   cached.style.visibility='hidden';r.invisibleSiblingNotCache=!adapter.inspect().ok;
+   cached.style.cssText='display:none';cached.removeAttribute('data-app-shell-split');
+   r.unrelatedHiddenThreadRejected=!adapter.inspect().ok;
+   cached.setAttribute('data-app-shell-split','');
+   const fallback=bar.nextSibling;
+   bar.remove();r.noComposerBorrowed=!adapter.inspect().ok;
+   port.insertBefore(bar,fallback);r.activeThreadRestored=current();
+  }
   port.scrollTop=10275;editor.setSelectionRange(1,4);await frame();
   const initial=bounds(form);
   r.reading=port.scrollTop===10275&&form.getBoundingClientRect().y===755;

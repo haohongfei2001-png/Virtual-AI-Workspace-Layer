@@ -1,6 +1,6 @@
 // Shared semantic changes that can make an observed native boundary current.
 // Attribute observation only schedules a new proof; it never admits a region.
-export const NATIVE_LAYOUT_ATTRIBUTES=Object.freeze(['class','style','hidden','inert','role','tabindex','data-composer-placement','data-chatgpt-composer','data-thread-find-composer','data-thread-composer-backdrop','data-thread-reading','data-sidebar-chatgpt-conversation-key','aria-hidden']);
+export const NATIVE_LAYOUT_ATTRIBUTES=Object.freeze(['class','style','hidden','inert','role','tabindex','data-composer-placement','data-chatgpt-composer','data-thread-find-composer','data-thread-composer-backdrop','data-thread-reading','data-app-shell-active-page','data-app-shell-page-surface','data-app-shell-split','data-sidebar-chatgpt-conversation-key','aria-hidden']);
 // Observed navigation boundaries only. A visible sidebar never supplies scope,
 // Project membership or native identity; the caller still validates each item.
 export const CHATGPT_SIDEBAR_SELECTOR='aside[data-app-shell-left-panel-appearance] [data-sidebar-navigation-root] [data-slate-sidebar-content], div[role="dialog"][aria-modal="true"][data-state="open"] [data-sidebar-navigation-root]';
@@ -73,7 +73,26 @@ export function checkedNoProject(document,profile,menu,conversationId,optionStat
  }catch{return false;}
 }
 
-export function profileElement(document,profile,selector,route=null){
+// A route change may retain prior mains as display:none split siblings.
+// Inspect the shell, not the reading child's visibility: our own workspace
+// can legitimately mask the live transcript. Unknown duplicates fail closed.
+function paneThreadNode(document,nodes){
+ if(!nodes.length||nodes.length>8)return null;
+ let owner=null,current=null;
+ for(const node of nodes){
+  const main=node.closest('main[data-app-shell-main-surface]');
+  const split=main?.closest('[data-app-shell-page-surface][data-app-shell-split]');
+  if(!split)return nodes.length===1?node:null;
+  const parent=split.parentElement;
+  if(!parent?.matches('[data-app-shell-active-page]')||owner&&parent!==owner)return nodes.length===1?node:null;
+  owner=parent;
+  if(document.defaultView.getComputedStyle(split).display==='none')continue;
+  if(current||!visible(document,main))return null;
+  current=node;
+ }
+ return current;
+}
+export function profileElement(document,profile,selector,route=null,isOwnedSurface=null){
  try{
   let root=document;
   if(profile.sidebarBoundary&&[profile.regions?.projects,profile.regions?.history,profile.nativeLayout?.historyList].includes(selector)){
@@ -100,7 +119,10 @@ export function profileElement(document,profile,selector,route=null){
   // layout targets. Require exactly one visible candidate; never take the first
   // match or treat an invisible cached node as a usable return region.
   if(profile.visibleLayoutBoundary===true&&['nativeLayout','nativeHomeLayout'].some(name=>['header','navigationSlot','returnHitRoot'].some(key=>profile[name]?.[key]===selector)))return oneVisible(document,root,selector);
-  const nodes=root.querySelectorAll(selector);
+  let nodes=root.querySelectorAll(selector);
+  if(isOwnedSurface)nodes=[...nodes].filter(n=>!isOwnedSurface(n));
+  if(profile.nativePaneFlow==='pane-v1'&&route?.kind==='conversation'&&
+     ['reading','readingViewport','composer'].some(k=>profile.nativeLayout?.[k]===selector))return paneThreadNode(document,nodes);
   return nodes.length===1?nodes[0]:null;
  }catch{return null;}
 }

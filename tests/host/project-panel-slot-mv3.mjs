@@ -117,7 +117,21 @@ try{
  report.checks.push('unseamed-project-rendered');
  const points=[];
  if(pressure)points.push(await workspace.getByRole('button',{name:'返回原生阅读'}).boundingBox());
+ // Do not let Playwright's actionability waits hide a missing first hit.
+ // Observe one real activation at bubble time, before the next task or rAF.
+ await workspace.getByRole('button',{name:'返回原生阅读'}).evaluate(close=>{
+  document.addEventListener('click',function check(e){
+   if(!e.isTrusted||e.target!==close)return;
+   document.removeEventListener('click',check);
+   const entries=document.querySelectorAll('button[aria-label="返回工作空间"]');
+   const button=entries[0],r=button?.getBoundingClientRect();
+   window.sameClickReturn=entries.length===1&&r.width>0&&r.height>0&&
+    button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&
+    document.querySelector('#project-panel').checkVisibility({checkVisibilityCSS:true});
+  });
+ });
  await workspace.getByRole('button',{name:'返回原生阅读'}).click();
+ assert.equal(await page.evaluate(()=>window.sameClickReturn),true,'return missing at end of close activation');
  await back.waitFor();await preserved();
  assert(await page.locator('#project-panel').isVisible());report.checks.push('native-panel-restored');
  if(pressure)points.push(await back.boundingBox());
@@ -131,6 +145,13 @@ try{
   const close=workspace.getByRole('button',{name:'返回原生阅读'});
   await page.evaluate(()=>{
    window.turnSamples=[];window.gestureIndex=0;
+   // Separate synchronous handlers from the next rendering opportunity.
+   // No layout reads, extra animation frames or timing adjustments.
+   const dispatches=new WeakMap();
+   window.addEventListener('click',event=>{
+    const sample=dispatches.get(event);
+    if(sample)sample.bubbleMs=performance.now()-sample.at;
+   },{passive:true});
    document.addEventListener('click',event=>{
     if(!event.isTrusted)return;
     const name=event.target.closest('button')?.getAttribute('aria-label');
@@ -141,12 +162,14 @@ try{
     // later visit to the same view or get counted as another button press.
     const sample={index,at:start,show,settled:false};
     turnSamples.push(sample);
+    dispatches.set(event,sample);
     const measure=()=>{
      if(gestureIndex!==index+1){
       Object.assign(sample,{interrupted:true,firstFrame,firstHit,firstHitFrame,frames});
       return;
      }
      frames++;
+     if(frames===1)sample.frameStartMs=performance.now()-start;
      const board=document.querySelector('#fixture-shell > [data-va-owned][id$="_workspace"]');
      const n=show?board?.querySelector('iframe'):document.querySelector('button[aria-label="返回工作空间"]');
      const rect=n?.getBoundingClientRect();

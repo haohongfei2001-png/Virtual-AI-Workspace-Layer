@@ -131,9 +131,38 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
       // The UA may render the closed state before delivering toggle. Only
       // a genuine close of our manual switch arms the existing frame check.
       // Reopening, a programmatic hide or a probe must never queue an entry.
-      if(role==='workspace')s.pendingReturn=e.type==='beforetoggle'&&e.isTrusted&&e.newState==='closed'&&!s.reason&&!probe;
-      if(e.newState!=='closed'||e.type==='toggle'&&open(s))return;if(role==='workspace'){if(e.type==='beforetoggle')m.cancelInput?.();win.queueMicrotask(()=>restoreReading(m));}if(!s.reason)onSurrender({role,reason:role==='workspace'?'native-reading':'native-list',phase:e.type==='beforetoggle'?'closing':undefined});};
-     exit.addEventListener('beforetoggle',closing);exit.addEventListener('toggle',closing);s.cleanup=()=>{exit.removeEventListener('beforetoggle',closing);exit.removeEventListener('toggle',closing);};
+      if(role==='workspace'){
+       if(e.type==='beforetoggle')s.delivered=false;
+       if(e.type==='toggle'&&e.newState==='closed'&&s.delivered)return;
+       s.pendingReturn=e.type==='beforetoggle'&&e.isTrusted&&e.newState==='closed'&&!s.reason&&!probe;
+      }
+      if(e.newState!=='closed'||e.type==='toggle'&&open(s))return;
+      if(role==='workspace'){
+       if(e.type==='beforetoggle')m.cancelInput?.();
+       win.queueMicrotask(()=>restoreReading(m));
+      }
+      if(!s.reason)onSurrender({role,reason:role==='workspace'?'native-reading':'native-list',phase:e.type==='beforetoggle'?'closing':undefined});
+     };
+     // The UA may defer toggle past the next physical press. Close our own
+     // manual switch on activation, then prove the *restored* native layout
+     // before returning. Keep declarative hide as the JS-free fallback.
+     const activate=e=>{
+      if(!e.isTrusted||e.defaultPrevented||button.disabled||button.parentElement!==node||
+         button.popoverTargetElement!==exit||button.popoverTargetAction!=='hide'||
+         mounts.get(id)!==m||s.reason||m.readingProbe||!open(s)||!intact(m,s))return;
+      exit.hidePopover();
+      if(!s.pendingReturn||open(s)||mounts.get(id)!==m||s.reason||m.readingProbe||!intact(m,s))return;
+      restoreReading(m);
+      s.pendingReturn=false;
+      onSurrender({role,reason:'native-reading'});
+      s.delivered=!!m.returnControl?.isConnected&&!open(s);
+     };
+     if(role==='workspace')button.addEventListener('click',activate);
+     exit.addEventListener('beforetoggle',closing);exit.addEventListener('toggle',closing);
+     s.cleanup=()=>{
+      if(role==='workspace')button.removeEventListener('click',activate);
+      exit.removeEventListener('beforetoggle',closing);exit.removeEventListener('toggle',closing);
+     };
      doc.body.append(exit);
     }
     const [workspace,sidebar]=m.roles;

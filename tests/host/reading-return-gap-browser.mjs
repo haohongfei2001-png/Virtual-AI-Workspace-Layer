@@ -148,6 +148,40 @@ try{
   }
   rail.setAttribute('role','button');out.railNotAControl=!narrow();rail.removeAttribute('role');
   rail.append(obstacle);out.protectedPadding=!narrow();obstacle.remove();
+  // Full-width transparent scroll shells around a narrower table. In the
+  // observed pane the shell, not the cells, was the top hit at every sample.
+  const wrap=document.createElement('div'),port=document.createElement('div'),table=document.createElement('table');
+  const savedScroll=viewport.scrollTop,cell=table.insertRow().insertCell();
+  cell.textContent='value';table.style.cssText='width:100%;height:160px;border-spacing:0';
+  wrap.style.cssText='position:relative;margin-left:-49.25px;width:780px';
+  port.style.cssText='overflow-x:auto;padding-inline:49.25px';
+  port.append(table);wrap.append(port);rail.prepend(wrap);viewport.scrollTop=28;
+  out.tableShellAtHit=document.elementFromPoint(244,76)===port;
+  out.tableKeepsSlot=narrow();
+  const entry=document.createElement('button');
+  entry.style.cssText='position:fixed;left:228px;top:60px;width:32px;height:32px;border-radius:9px';
+  document.body.append(entry);fixed.button=entry;
+  out.tableLiveButton=narrow()&&document.elementFromPoint(244,76)===entry;
+  entry.remove();delete fixed.button;
+  masked=true;root.style.visibility='hidden';out.tableMasked=narrow();root.style.visibility='';masked=false;
+  for(const [id,n,k,value] of [
+    ['actualOverflow',table,'minWidth','1000px'],['shiftedTable',table,'marginLeft','-18px'],
+    ['paint',wrap,'backgroundColor','red'],['transform',port,'transform','translateY(1px)'],
+    ['cursor',port,'cursor','pointer'],['fixed',wrap,'position','sticky'],['edgeShadow',port,'boxShadow','0 0 4px red']
+  ]){
+   const prior=n.style.cssText;n.style[k]=value;out['withdrawTable'+id]=!narrow();n.style.cssText=prior;
+  }
+  port.onpointerdown=()=>{};out.tablePointerHandler=!narrow();port.onpointerdown=null;
+  port.tabIndex=0;out.tableTabStop=!narrow();port.removeAttribute('tabindex');
+  wrap.setAttribute('role','button');out.tableWrapperButton=!narrow();wrap.removeAttribute('role');
+  const sibling=document.createElement('button');port.append(sibling);out.tableSecondChild=!narrow();sibling.remove();
+  cell.append(obstacle);out.tableEscapingControl=!narrow();obstacle.remove();
+  cell.append(box);box.style.cssText='position:fixed;top:64px;left:235px;width:0;height:0;font:4px monospace';
+  out.tableEscapingText=!narrow();box.remove();
+  wrap.id='table-shell';pseudo.textContent='#table-shell::before{content:"";position:absolute;inset:0;background:red}';
+  document.head.append(pseudo);out.tableDecoration=!narrow();pseudo.remove();
+  out.tableRestores=narrow();
+  wrap.remove();viewport.scrollTop=savedScroll;
   rail.style.cssText=originalRail;out.wideAfterNarrow=accepts();
   rail.replaceChildren(...originalChildren);rail.removeAttribute('data-thread-user-message-navigation-content');
   viewport.scrollTop=0;viewport.removeAttribute('data-app-action-timeline-scroll');q('#hit').removeAttribute('data-app-shell-main-pane');

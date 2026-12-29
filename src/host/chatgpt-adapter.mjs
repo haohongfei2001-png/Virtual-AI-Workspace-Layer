@@ -115,7 +115,7 @@ export function createChatGPTAdapter({document,urlPolicy=createURLPolicy(),profi
   try{const reply=await track(()=>entry.notify(passMessage(entry,'start')));if(run!==generation||!live()||pass!==entry||entry.terminal)return;if(reply?.ok!==true){finishPass('cancel',true);issue('host-ingestion-pass-unavailable');}}
   catch{if(pass===entry){finishPass('cancel',true);issue('host-ingestion-pass-unavailable');}}
  }
- const one=selector=>{try{if(selector===nativeLayout.reading){const all=[...document.querySelectorAll(selector)];if(all.some(isOwnedSurface)){const native=all.filter(n=>!isOwnedSurface(n));return native.length===1?native[0]:null;}}return profileElement(document,profile,selector,urlPolicy.parse(document.location.href));}catch{return null;}};
+ const one=selector=>{try{return profileElement(document,profile,selector,urlPolicy.parse(document.location.href),selector===nativeLayout.reading?isOwnedSurface:null);}catch{return null;}};
  const live=()=>!stopped&&now()<Date.parse(binding.expiresAt);
  const active=()=>live()&&!observationOnly;
  function observationCurrent(){

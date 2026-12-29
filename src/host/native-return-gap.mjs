@@ -36,7 +36,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
   // single stable return position in its actual side gutter, below the bar.
   // A wide viewport alone is not proof. Require the native transcript rail,
   // the exact viewport bounds and a complete paint/hit proof in that gutter.
-  let gutter=false,paddingRail=null;
+  let gutter=false,paddingRail=null,tableShell=null,tablePort=null,railNode=null;
   // A layout-only rail may itself be the hit background in its empty padding.
   // Do not infer this from the width of its first child. Verify the exact
   // wrapper and still check every descendant, text fragment and hit below.
@@ -48,16 +48,16 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    }
    return n===hitRoot;
   };
-  const emptyPadding=n=>{
-   if(n.tagName!=='DIV'||n.shadowRoot||n.isContentEditable||n.onclick||n.matches('[role],[tabindex],[contenteditable],[onclick],[draggable],[title],[aria-label],[inert],[hidden]')||
-      [...n.childNodes].some(c=>c.nodeType===3&&c.length)||!untransformedToPane(n))return 0;
+  const emptyLayout=(n,rail=false)=>{
+   if(n.tagName!=='DIV'||n.shadowRoot||n.isContentEditable||n.onclick||n.onpointerdown||n.onpointerup||n.onmousedown||n.onmouseup||n.matches('[role],[tabindex],[contenteditable],[onclick],[draggable],[title],[aria-label],[inert],[hidden]')||
+      [...n.childNodes].some(c=>c.nodeType===3&&c.length)||!untransformedToPane(n))return null;
    const s=win.getComputedStyle(n);
-   if(s.position!=='relative'||s.cursor!=='auto'||s.opacity!=='1'||s.backgroundColor!=='rgba(0, 0, 0, 0)'||
+   if((s.position!=='relative'&&(rail||s.position!=='static'))||s.cursor!=='auto'||s.opacity!=='1'||s.backgroundColor!=='rgba(0, 0, 0, 0)'||
       s.paddingLeft.slice(-2)!=='px'||s.direction!=='ltr'||s.writingMode!=='horizontal-tb'||
       ['borderLeftWidth','borderRightWidth','borderTopWidth','borderBottomWidth'].some(k=>s[k]!=='0px')||
       !['none','hidden'].includes(s.outlineStyle)||['backgroundImage','borderImageSource','maskImage','boxShadow','backdropFilter','clipPath'].some(k=>s[k]!=='none')||
-      ['::before','::after'].some(p=>!['none','normal'].includes(win.getComputedStyle(n,p).content)))return 0;
-   return Number.parseFloat(s.paddingLeft);
+      ['::before','::after'].some(p=>!['none','normal'].includes(win.getComputedStyle(n,p).content)))return null;
+   return s;
   };
   if(gapPolicy==='first-empty-header-gap'&&hitRoot.matches('[data-app-shell-main-pane]')&&
      readingViewport?.matches('[data-app-action-timeline-scroll]')&&readingRoot?.parentElement===readingViewport&&
@@ -66,15 +66,14 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    const rail=rails.length===1?rect(rails[0]):null,v=rect(readingViewport),area=excludedRects[0];
    const y=h.bottom+8;
    const lead=rail?.left-v.left;
-   const padding=lead>=0&&lead<48?emptyPadding(rails[0]):0;
+   const padding=lead>=0&&lead<48?Number.parseFloat(emptyLayout(rails[0],true)?.paddingLeft):0;
    const x=v.left+(lead>=60?16:8);
    if(rail?.width>0&&lead+padding>=48&&rail.right<=v.right+1&&v.top<=h.bottom&&
       Math.abs(area.x-v.x)<1&&Math.abs(area.y-h.bottom)<1&&Math.abs(area.width-v.width)<1&&
       area.height>=48&&area.y+area.height<=v.bottom+1&&y+32<=v.bottom){
-    gutter=true;r.x=x;r.y=y;
+    gutter=true;railNode=rails[0];r.x=x;r.y=y;
     if(padding>0)paddingRail=rails[0];
-    // No horizontal search into the text column. The reading root itself
-    // may back the button, but no descendant, control or text may do so.
+    // Never search into the text column or move the button on scroll.
     gapPolicy=null;
    }
   }
@@ -153,6 +152,28 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    // The same package-selected gap policy must consider reading paint as well
    // as titlebar children. Collect every intersecting box before selecting a
    // gap; no occluder is ignored and no partial scan can move the control.
+   // A full-bleed table can have two transparent layout boxes that
+   // span the pane even when it needs no horizontal scrolling. Admit just
+   // those backgrounds for this proof, never the table or its descendants.
+   const tableBackground=node=>{
+    if(!gutter||node.nodeType!==1||node.tagName!=='DIV')return false;
+    if(tableShell)return node===tablePort;
+    const port=node.firstElementChild,table=port?.firstElementChild;
+    if(node.children.length!==1||port?.tagName!=='DIV'||port.children.length!==1||
+       table?.tagName!=='TABLE'||!railNode.contains(node)||node===railNode)return false;
+    const outer=emptyLayout(node),inner=emptyLayout(port);
+    if(outer?.overflowX!=='visible'||outer.overflowY!=='visible'||inner?.overflowX!=='auto'||
+       !['auto','hidden'].includes(inner.overflowY)||port.scrollWidth!==port.clientWidth||
+       port.scrollHeight!==port.clientHeight||port.scrollLeft!==0||port.scrollTop!==0||
+       node.matches('[aria-labelledby],[aria-haspopup],[aria-controls]')||
+       port.matches('[aria-labelledby],[aria-haspopup],[aria-controls]'))return false;
+    const a=rect(node),b=rect(port),t=rect(table),v=rect(readingViewport);
+    if(![a,b].every(box=>box.width>0&&box.height>0&&Math.abs(box.left-v.left)<1&&Math.abs(box.right-v.right)<1)||
+       !(t.width>0&&t.height>0&&t.left>=r.x+r.width+8&&t.right<=b.right&&
+         t.top>=b.top&&t.bottom<=b.bottom&&b.top>=a.top&&b.bottom<=a.bottom))return false;
+    tableShell=node;tablePort=port;
+    return true;
+   };
    const paintBlocksGap=(node,rawBox)=>{
     const {x,y,width,height}=rawBox;
     // Clipping only shrinks finite boxes. Most transcript paint is already
@@ -166,7 +187,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
     if(!Number.isFinite(cx)||!Number.isFinite(cy)||!Number.isFinite(cw)||!Number.isFinite(ch))return true;
     if(cw<=0||ch<=0)return false;
     const affectsGap=gapPolicy==='first-empty-header-gap'?cy<r.y+r.height&&r.y<cy+ch:overlap(r,box);
-    if(!affectsGap||containedLeaf(node.nodeType===1?node:node.parentElement))return false;
+    if(!affectsGap||containedLeaf(node.nodeType===1?node:node.parentElement)||tableBackground(node))return false;
     if(gapPolicy==='first-empty-header-gap'){
      gapBlocks.push(box);
      return false;
@@ -354,7 +375,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    const x=r.x+dx,y=r.y+dy;
    const hits=document.elementsFromPoint(x,y),top=hits[0];
    const background=top===button?hits.find(n=>n!==button):top;
-   if(button&&buttonHit&&top!==button||background!==hitRoot&&background!==readingRoot&&background!==readingViewport&&(!paddingRail||background!==paddingRail))return reject();
+   if(button&&buttonHit&&top!==button||background!==hitRoot&&background!==readingRoot&&background!==readingViewport&&(!paddingRail||background!==paddingRail)&&(!tableShell||background!==tableShell&&background!==tablePort))return reject();
   }
   // Match the observed header layer; never escalate above native dialogs.
   stage='header-layer';
