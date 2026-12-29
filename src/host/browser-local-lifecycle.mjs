@@ -1,6 +1,6 @@
 import {hasNativeLayer} from './native-layer.mjs';
 import {nativeHistoryPresentation} from './native-history-list.mjs';
-import {profileElement,NATIVE_LAYOUT_ATTRIBUTES} from './native-surface-boundary.mjs';
+import {profileElement,navigationVisible,NATIVE_LAYOUT_ATTRIBUTES} from './native-surface-boundary.mjs';
 import {recoverableLayoutFailure} from './local-status.mjs';
 import {createURLPolicy} from './url-policy.mjs';
 import {exactHostRecord} from './contract.mjs';
@@ -36,13 +36,24 @@ export function installBrowserLocalLifecycle({document:doc,runtime,session,profi
  };
  const pointer=e=>{if(risk(e))lock();};
  const keyboard=e=>{if(e.key==='Enter'||e.key===' ')pointer(e);};
+ // Use the same unique visible navigation roots as discovery, including the
+ // chat sidebar without the home wrapper. The browser still has to confirm
+ // the precise destination in this document before it can count as a visit.
+ const policy=profile?.regions&&createURLPolicy({origin:doc.location.origin,nativeProjectGrammar:profile.nativePaneFlow==='pane-v1'?'pane-v1':'canonical'});
  const navigation=e=>{
   if(risk(e)){if(!waiting)lock();return;}
-  if(!e.isTrusted||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||owned(e.target))return;
-  const link=e.target.closest?.('a[href]');
-  if(!link||link.target&&link.target!=='_self'||link.hasAttribute('download'))return;
-  if(![profile?.sidebarBoundary,profile?.projectListBoundary].filter(Boolean).some(s=>link.closest(s)))return;
-  void runtime.sendMessage({v:1,type:'HOST_LOCAL_SPACE',action:'prepare-navigation',target:link.href}).catch(()=>{});
+  if(!policy||stopped||waiting||!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||owned(e.target))return;
+  try{
+   const link=(e.composedPath?.()[0]??e.target)?.closest?.('a[href]');
+   if(!link||link.target&&link.target!=='_self'||link.hasAttribute('download')||
+      link.closest('[contenteditable],[inert],[aria-disabled="true"],[data-va-owned],[data-vaiwl-owned]'))return;
+   const to=policy.parse(link.getAttribute('href'));
+   if(!['conversation','project'].includes(to.kind)||to.navigationURL!==link.href)return;
+   const route=policy.parse(doc.location.href);
+   if(!['history','members'].some(k=>profile.regions[k]&&profileElement(doc,profile,profile.regions[k],route)?.contains(link))||
+      !navigationVisible(doc,link))return;
+   void runtime.sendMessage({v:1,type:'HOST_LOCAL_SPACE',action:'prepare-navigation',target:to.navigationURL}).catch(()=>{});
+  }catch{/* A disappearing native surface never blocks the gesture. */}
  };
  const focus=()=>{if(waiting&&doc.visibilityState==='visible')void restart();};
  // Missing initial sidebar/layout can become available after a native expand
@@ -55,7 +66,7 @@ export function installBrowserLocalLifecycle({document:doc,runtime,session,profi
    const state=session.localStatus?.();
    if(stopped||waiting||doc.visibilityState==='hidden'||!recoverableLayoutFailure(state))return;
    try{
-    const route=createURLPolicy({origin:doc.location.origin}).parse(doc.location.href);
+    const route=(policy??createURLPolicy({origin:doc.location.origin})).parse(doc.location.href);
     const project=['project','project-candidate'].includes(route.kind)&&profile?.nativeProjectLayout==='panel-after-composer';
     const layout=route.kind==='home'?profile?.nativeHomeLayout:route.kind==='conversation'||project?profile?.nativeLayout:null;
     if(!layout||hasNativeLayer(doc))return;

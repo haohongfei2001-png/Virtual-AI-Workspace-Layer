@@ -111,8 +111,11 @@ export function profileElement(document,profile,selector,route=null){
 const paneContainer='[data-sidebar-project-container-id]';
 const paneRow='div[data-sidebar-drop-disabled][role="listitem"]';
 const paneArchive='div[data-sidebar-archive-chatgpt-id][data-sidebar-cycle-item][role="group"][data-sidebar-indicator]';
-const paneLink=paneRow+' > div[data-sidebar-archive-key][data-sidebar-archive-motion] > div[data-sidebar-active-conversation] > '+
- paneArchive+' > div > div > div[data-thread-title-trigger] > a[data-interactive-row-link][data-discover][href][aria-label]';
+const archiveSlot='div[data-sidebar-archive-key][data-sidebar-archive-motion]';
+const archiveList='div[role="list"][data-sidebar-archive-list]';
+const titlePath=' > '+paneArchive+' > div > div > div[data-thread-title-trigger] > a[data-interactive-row-link][data-discover][href][aria-label]';
+const paneLink=paneRow+' > '+archiveSlot+' > div[data-sidebar-active-conversation]'+titlePath;
+const nestedLink=archiveList+' > '+paneRow+' > '+archiveSlot+' > div'+titlePath;
 const paneGroup='div[role="group"][data-sidebar-project-mode="chatgpt"][data-app-action-sidebar-project-id][data-app-action-sidebar-project-label][data-app-action-sidebar-project-row]';
 const paneExcluded=excluded+',[inert],[aria-disabled="true"]';
 export function paneProjectHeader(document,profile,nav,group){
@@ -136,16 +139,33 @@ export function paneProjectHeader(document,profile,nav,group){
  }catch{return null;}
 }
 
+// In the nested archive, the outer list item is a project, not another
+// conversation. The optional secondary hit area is never a second witness.
+function nestedMemberRow(row,container,anchor){
+ const slot=container?.parentElement,parent=slot?.parentElement,archive=anchor.closest(paneArchive);
+ if(!anchor.matches(nestedLink)||!slot?.matches(archiveSlot)||slot.children.length!==1||
+    !parent?.matches(paneRow)||!parent.parentElement?.matches(archiveList)||parent.parentElement.closest(paneRow)||
+    row.parentElement.closest(paneRow)!==parent||row.closest('[aria-busy="true"]')||
+    parent.querySelectorAll('[data-app-action-sidebar-project-row]').length!==1)return false;
+ const links=row.querySelectorAll('a[href]');
+ if(links.length===1)return true;
+ if(links.length!==2)return false;
+ const other=links[0]===anchor?links[1]:links[0];
+ return other.matches('span > a[aria-hidden="true"][tabindex="-1"][data-interactive-row-link][data-discover]:not([aria-label]):not([download]):not([target])')&&
+  other.closest(paneArchive)===archive&&other.getAttribute('href')===anchor.getAttribute('href');
+}
+
 // Make a bounded association for this one visible row. The container marker
 // alone can also occur on ordinary navigation groups. Neither a bare route
 // nor a second project elsewhere in the sidebar can supply the missing proof.
 export function paneProjectMember(document,profile,urlPolicy,nav,anchor){
  try{
-  if(profile.nativePaneFlow!=='pane-v1'||!anchor?.matches(paneLink)||anchor.closest(paneExcluded)||
+  if(profile.nativePaneFlow!=='pane-v1'||!anchor?.matches(paneLink+','+nestedLink)||anchor.closest(paneExcluded)||
      anchor.closest('nav')!==nav||!navigationVisible(document,anchor))return null;
   const row=anchor.closest(paneRow),drop=row?.closest('div[data-chatgpt-project-conversation-drop-target]'),container=drop?.parentElement;
-  if(!container?.matches(paneContainer)||!nav.contains(container)||row.parentElement?.closest(paneRow)||
-     row.closest(paneContainer)!==container||row.querySelectorAll('a[href]').length!==1)return null;
+  if(!container?.matches(paneContainer)||!nav.contains(container)||row.closest(paneContainer)!==container)return null;
+  const nested=!!row.parentElement?.closest(paneRow);
+  if(nested?!nestedMemberRow(row,container,anchor):!anchor.matches(paneLink)||row.querySelectorAll('a[href]').length!==1)return null;
   const header=drop.firstElementChild;
   const group=header?.querySelector(':scope > [data-app-action-sidebar-project-row]');
   const project=paneProjectHeader(document,profile,nav,group);
@@ -157,7 +177,7 @@ export function paneProjectMember(document,profile,urlPolicy,nav,anchor){
      !/^\/g\/g-p-[0-9a-f]{32}\/c\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(href)||
      anchor.href!==target.navigationURL)return null;
   const archiveId=anchor.closest(paneArchive)?.getAttribute('data-sidebar-archive-chatgpt-id');
-  if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(archiveId)&&archiveId!==target.conversationId)return null;
+  if((nested||/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(archiveId))&&archiveId!==target.conversationId)return null;
   const title=anchor.getAttribute('aria-label');
   if(!title||title.length>200||title.trim()!==title||anchor.textContent.trim()!==title)return null;
   return {projectId:project.projectId,nativeTitle:project.nativeTitle,conversationId:target.conversationId,control:project.control};

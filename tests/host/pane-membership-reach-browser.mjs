@@ -36,6 +36,38 @@ try{
   const urlPolicy=createURLPolicy({origin:location.origin,nativeProjectGrammar:'pane-v1'});
   const [a,b]=document.querySelectorAll('a');
   const nav=document.querySelector('nav');
+  if(test.startsWith('list-')){
+   // The project itself occupies a list row. Only its child list owns chats.
+   const box=a.closest('[data-sidebar-project-container-id]'),row=a.closest('[role=listitem]');
+   const wrap=(el,markup)=>{
+    const t=document.createElement('template');t.innerHTML=markup;
+    const root=t.content.firstElementChild;el.replaceWith(root);
+    let last=root;while(last.firstElementChild)last=last.firstElementChild;last.append(el);
+    return root;
+   };
+   const outer=wrap(box,'<div role="list" data-sidebar-archive-list><div role="listitem" data-sidebar-drop-disabled><div data-sidebar-archive-key data-sidebar-archive-motion></div></div></div>');
+   const inner=wrap(row,'<div><div><div role="list" data-sidebar-archive-list></div></div></div>');
+   row.querySelector('[data-sidebar-active-conversation]').removeAttribute('data-sidebar-active-conversation');
+   const archive=a.closest('[data-sidebar-archive-chatgpt-id]');
+   if(test!=='list-single'){
+    const span=document.createElement('span'),mirror=document.createElement('a');
+    mirror.setAttribute('href',a.getAttribute('href'));mirror.setAttribute('tabindex','-1');mirror.setAttribute('aria-hidden','true');
+    mirror.setAttribute('data-discover','');mirror.setAttribute('data-interactive-row-link','');mirror.setAttribute('data-state','false');
+    span.append(mirror);archive.firstElementChild.append(span);
+    if(test==='list-foreign')mirror.href='/g/'+Q+'/c/'+B;
+    if(test==='list-focus')mirror.tabIndex=0;
+    if(test==='list-visible')mirror.removeAttribute('aria-hidden');
+    if(test==='list-three')span.append(mirror.cloneNode());
+   }
+   if(test==='list-wrong-parent')outer.firstElementChild.removeAttribute('data-sidebar-drop-disabled');
+   if(test==='list-nested')wrap(outer,'<div role="listitem" data-sidebar-drop-disabled></div>');
+   if(test==='list-conflict')archive.setAttribute('data-sidebar-archive-chatgpt-id',B);
+   if(test==='list-unknown-id')archive.setAttribute('data-sidebar-archive-chatgpt-id','not-known');
+   if(test==='list-inert')inner.inert=true;
+   if(test==='list-hidden')inner.hidden=true;
+   if(test==='list-label')a.setAttribute('aria-label','unrelated');
+   if(test==='list-busy')row.setAttribute('aria-busy','true');
+  }
   if(test==='appearance'){
    const [one,two]=nav.querySelectorAll('button[data-sidebar-row-label]');
    one.insertAdjacentHTML('afterbegin','<svg width="18" height="18" data-icon="atom" style="color:rgb(55,121,199)"></svg>');
@@ -73,7 +105,7 @@ try{
    const page=d.scanPage(cursor),payload=page.payload;cursor=page.cursor;
    const batch=surfaceBatch({...binding,protocol:'vaiwl-host-observation/1',localSeq:1,profileId:profile.id,profileVersion:profile.revision,bodyProofId:null,kind:'surface-delta',payload},
    {scope:{kind:'browser-local',storage:'session',spaceId:'test'},binding,profile,urlPolicy,sourceRevision:1,observedAt:1,validUntil:2,
-    knownProjects:test.startsWith('first')||test==='new-space'?[]:[P,Q],admitExpandedMember:c=>c.projectLabel==='Physics'&&test!=='expired'});
+    knownProjects:test==='list-unseen'||test.startsWith('first')||test==='new-space'?[]:[P,Q],admitExpandedMember:c=>c.projectLabel==='Physics'&&test!=='expired'});
    if(test==='appearance')all.styles=payload.membershipClaims.map(c=>c.projectAppearance??null);
    all.members.push(...batch.membership.map(m=>[m.id,m.projectId]));
    all.projects+=batch.projects.length;
@@ -98,6 +130,8 @@ try{
  assert.deepEqual(await scan('appearance'),{...expected([[C,P],[B,Q]]),styles:[{icon:'atom',color:'#3779c7'},null]});
  let checks=10;
  for(const [name,want] of Object.entries({
+  'list-single':expected([[C,P],[B,Q]]),'list-mirror':expected([[C,P],[B,Q]]),'list-unseen':expected([]),
+  ...Object.fromEntries(['foreign','focus','visible','three','wrong-parent','nested','conflict','unknown-id','inert','hidden','label','busy'].map(kind=>['list-'+kind,expected([[B,Q]])])),
   'ordinary-first':{...expected([[C,P],[B,Q]]),refs:[[C,'/g/'+P+'/c/'+C],[B,'/g/'+Q+'/c/'+B]]},
   'ordinary-last':{...expected([[C,P],[B,Q]]),refs:[[C,'/g/'+P+'/c/'+C],[B,'/g/'+Q+'/c/'+B]]},
   'title-conflict':{...expected([[B,Q]]),refs:[[B,'/g/'+Q+'/c/'+B]]},
@@ -113,5 +147,32 @@ try{
   await page.goto(origin);
   assert.deepEqual(await scan(name),want,name);checks++;
  }
+ // A real click on the same admitted sidebar must reach local activation
+ // even when the primary sidebar wrapper is absent. No page visit is faked.
+ await page.goto(origin);
+ await page.evaluate(async()=>{
+  const {installBrowserLocalLifecycle}=await import('/src/host/browser-local-lifecycle.mjs');
+  const {CHATGPT_OBSERVED_PROFILE:profile}=await import('/src/host/chatgpt-observed-profile.mjs');
+  window.prepared=[];
+  const runtime={getURL:()=> 'chrome-extension://fixture/',onMessage:{addListener(){},removeListener(){}},
+   sendMessage:async m=>{if(m.action==='prepare-navigation')window.prepared.push(m.target);return {ok:true};}};
+  window.dispose=installBrowserLocalLifecycle({document,runtime,session:{stop(){}},profile});
+  document.addEventListener('click',e=>e.preventDefault());
+ });
+ const click=async count=>{
+  await page.locator('nav a').first().click();
+  assert.deepEqual(await page.evaluate(()=>window.prepared),Array(count).fill(origin+'/g/'+P+'/c/'+C));checks++;
+ };
+ await click(1);
+ await page.evaluate(()=>document.querySelector('nav a').click()); // script
+ await page.evaluate(()=>document.body.append(document.querySelector('nav').cloneNode(true)));
+ await click(1); // two visible navigation roots
+ await page.evaluate(()=>document.querySelectorAll('nav')[1].remove());
+ await page.evaluate(()=>document.querySelector('nav a').setAttribute('aria-hidden','true'));
+ await click(1);
+ await page.evaluate(()=>document.querySelector('nav a').removeAttribute('aria-hidden'));
+ await click(2);
+ await page.evaluate(()=>window.dispose());
+ await click(2);
  console.log(JSON.stringify({checks,failed:[],actualChatGPT:'NOT_RUN'}));
 }finally{await browser.close();}

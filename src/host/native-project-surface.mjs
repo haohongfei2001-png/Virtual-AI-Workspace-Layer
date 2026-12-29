@@ -158,7 +158,16 @@ export function inspectNativeProjectSurface({document,profile,urlPolicy,history,
   const reading=unique(main,'[role="tabpanel"]'),tabs=unique(main,'[role="tablist"]');
   if(!reading||reading.tagName!=='DIV'||reading.hasAttribute('contenteditable')||reading.shadowRoot||reading.hasAttribute('tabindex')&&reading.getAttribute('tabindex')!=='0'||!tabs||tabs.tagName!=='DIV'||tabs.hasAttribute('contenteditable')||tabs.shadowRoot||![null,'0','-1'].includes(tabs.getAttribute('tabindex')))return null;
   stage='composer-title';
-  const composer=unique(main,'form[data-chatgpt-composer]'),titleControl=unique(main,'h1 > button'),title=titleControl?.parentElement;
+  const composer=unique(main,'form[data-chatgpt-composer],form[data-thread-find-composer]'),titleControl=unique(main,'h1 > button'),title=titleControl?.parentElement;
+  // A project can host the same native editor as home. Prove the exact
+  // project corridor, preserving the form, editor and native hit checks.
+  if(composer?.hasAttribute('data-thread-find-composer')){
+   const branch=composer.closest('[data-image-options-composer]');
+   if(!composer.matches('form[data-composer-placement="home"]')||!branch||!main.contains(branch)||
+      !branch.closest('[data-chatgpt-project-conversation-drop-target]')||branch.querySelectorAll('form').length!==1||
+      !unique(composer,'[data-composer-body] [contenteditable="true"][role="textbox"]')||
+      composer.querySelectorAll('[contenteditable="true"][role="textbox"]').length!==1)return null;
+  }
   // unique() already proved the exact panel and tabs visible above.
   if(!composer||!title||!visible(title)||reading.querySelector('form,input,textarea,select,[contenteditable]'))return null;
   stage='wrappers';

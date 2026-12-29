@@ -82,7 +82,7 @@ try{
     else if(name==='source-links')assert(summary.sourceAndPreview&&summary.selectionDisabled&&summary.invalidLinksBlocked);
     else if(name==='project-cards')assert(summary.widths===9&&summary.failed.length===0);
     else if(name==='membership')assert(summary.checks>=36&&summary.failed.length===0);
-    else if(name==='project-reach')assert(summary.checks>=28&&summary.failed.length===0);
+    else if(name==='project-reach')assert(summary.checks>=48&&summary.failed.length===0);
     else if(name==='panel-cost'){
      assert.equal(summary.status,'PASS');
      const checks=Object.values(summary.checks);
@@ -99,7 +99,8 @@ try{
      assert.equal(summary.buildManifestHash,report.buildManifestHash);
      const run=JSON.parse(readFileSync(summary.report,'utf8'));
      assert.equal(run.buildManifestHash,report.buildManifestHash);
-     for(const check of ['project-member-opens-correct-chat','thread-middle-three-heights','reload-matches-native-scroller','thread-after-reload'])
+     for(const check of ['project-member-opens-correct-chat','thread-middle-three-heights','reload-matches-native-scroller','thread-after-reload',
+      'wrong-editor-placement-preserves-native','second-editor-preserves-native','second-form-preserves-native'])
       assert(run.checks.includes(check),check);
      assert.equal(run.threadReload.withExtension,run.threadReload.withoutExtension);
      assert.equal(run.threadReload.hostApplied,10275);

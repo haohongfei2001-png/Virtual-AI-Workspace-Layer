@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkCadence,p95} from './panel-speed.mjs';
+import {checkCadence,p95,verifyPressTargets} from './panel-speed.mjs';
 
 const make=()=>Array.from({length:40},(_,index)=>({index,show:index%2===1,
  at:100+150*index,firstFrame:15,firstHit:15,firstHitFrame:1,frames:2,ms:32}));
@@ -27,4 +27,12 @@ test('late animation frames cannot credit a subsequent return to the same screen
  assert.throws(()=>checkCadence(a,150),/gesture 26 did not reach two stable frames/);
  a[26].show=true;
  assert.throws(()=>checkCadence(a,150),/wrong control/);
+});
+
+test('a delivered click cannot hide a lost press, retargeted release or extra input',()=>{
+ const trace=make().flatMap(s=>['pointerdown','pointerup','click'].map(type=>({type,target:s.show?'workspace':'reading'})));
+ verifyPressTargets(trace);
+ for(const mutate of [t=>t.shift(),t=>t.push(t[0]),t=>t[10].target='other',t=>t[4].target='reading',t=>t[9].type='click']){
+  const copy=structuredClone(trace);mutate(copy);assert.throws(()=>verifyPressTargets(copy));
+ }
 });

@@ -71,6 +71,15 @@ try{
    const label=document.createElement('div');
    label.style.cssText='position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden';
    document.querySelector('#composer-body').append(label);
+   if(sessionStorage.getItem('project-editor')==='native'){
+    const form=document.querySelector('#composer-branch form');
+    document.querySelector('#composer-branch').setAttribute('data-image-options-composer','');
+    form.removeAttribute('data-chatgpt-composer');
+    form.setAttribute('data-thread-find-composer','');form.setAttribute('data-composer-placement','home');
+    const native=document.createElement('div');native.id='draft';native.contentEditable='true';
+    native.setAttribute('role','textbox');native.textContent='fixture draft';
+    document.querySelector('#draft').replaceWith(native);
+   }
    window.originalEditor=document.querySelector('#draft');
    window.originalShell=wrapper.style.cssText;
    window.originalModel=document.querySelector('#model');
@@ -101,7 +110,7 @@ try{
  };
  await enter();
  const original=await workspace.locator('iframe').elementHandle();
- const preserved=async()=>assert(await page.evaluate(()=>originalEditor===document.querySelector('#draft')&&originalEditor.value==='fixture draft'&&originalModel===document.querySelector('#model')&&document.querySelector('#fixture-shell').style.cssText===originalShell));
+ const preserved=async()=>assert(await page.evaluate(()=>originalEditor===document.querySelector('#draft')&&(originalEditor.isContentEditable?originalEditor.textContent:originalEditor.value)==='fixture draft'&&originalModel===document.querySelector('#model')&&document.querySelector('#fixture-shell').style.cssText===originalShell));
  await preserved();
  assert.equal(await page.locator('[data-va-flow-shell]').count(),0);
  assert(await page.locator('#project-panel').evaluate(n=>getComputedStyle(n).interactivity==='inert'));
@@ -293,6 +302,21 @@ try{
  if(journey){
   await exerciseProjectThread({page,workspace,article,report});
   await enter();await preserved();
+  await page.evaluate(()=>sessionStorage.setItem('project-editor','native'));
+  for(const [reason,mutate] of [
+   ['wrong-editor-placement',()=>originalEditor.closest('form').setAttribute('data-composer-placement','thread')],
+   ['second-editor',()=>originalEditor.after(originalEditor.cloneNode(true))],
+   ['second-form',()=>{const f=document.createElement('form');f.setAttribute('data-chatgpt-composer','');originalEditor.closest('form').after(f);}]
+  ]){
+   await page.reload();await enter();await preserved();
+   assert(await page.evaluate(()=>originalEditor.isContentEditable));
+   await workspace.getByRole('button',{name:'返回原生阅读'}).click();await back.waitFor();await preserved();
+   await back.click();await enter();await preserved();
+   await page.evaluate(mutate);await workspace.waitFor({state:'hidden'});await preserved();
+   assert(await page.locator('#project-panel').isVisible());report.checks.push(reason+'-preserves-native');
+  }
+  await page.evaluate(()=>sessionStorage.removeItem('project-editor'));
+  await page.reload();await enter();await preserved();
  }
  await cdp.send('Extensions.uninstall',{id});
  await page.locator('#project-panel').waitFor();await preserved();

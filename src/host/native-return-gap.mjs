@@ -36,17 +36,43 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
   // single stable return position in its actual side gutter, below the bar.
   // A wide viewport alone is not proof. Require the native transcript rail,
   // the exact viewport bounds and a complete paint/hit proof in that gutter.
-  let gutter=false;
+  let gutter=false,paddingRail=null;
+  // A layout-only rail may itself be the hit background in its empty padding.
+  // Do not infer this from the width of its first child. Verify the exact
+  // wrapper and still check every descendant, text fragment and hit below.
+  const untransformedToPane=n=>{
+   for(let depth=0;n&&n!==hitRoot;n=n.parentElement){
+    if(++depth>128)return false;
+    const s=win.getComputedStyle(n);
+    if(s.zoom!=='1'||['transform','translate','scale','rotate','perspective','offsetPath','filter'].some(k=>s[k]!=='none'))return false;
+   }
+   return n===hitRoot;
+  };
+  const emptyPadding=n=>{
+   if(n.tagName!=='DIV'||n.shadowRoot||n.isContentEditable||n.onclick||n.matches('[role],[tabindex],[contenteditable],[onclick],[draggable],[title],[aria-label],[inert],[hidden]')||
+      [...n.childNodes].some(c=>c.nodeType===3&&c.length)||!untransformedToPane(n))return 0;
+   const s=win.getComputedStyle(n);
+   if(s.position!=='relative'||s.cursor!=='auto'||s.opacity!=='1'||s.backgroundColor!=='rgba(0, 0, 0, 0)'||
+      s.paddingLeft.slice(-2)!=='px'||s.direction!=='ltr'||s.writingMode!=='horizontal-tb'||
+      ['borderLeftWidth','borderRightWidth','borderTopWidth','borderBottomWidth'].some(k=>s[k]!=='0px')||
+      !['none','hidden'].includes(s.outlineStyle)||['backgroundImage','borderImageSource','maskImage','boxShadow','backdropFilter','clipPath'].some(k=>s[k]!=='none')||
+      ['::before','::after'].some(p=>!['none','normal'].includes(win.getComputedStyle(n,p).content)))return 0;
+   return Number.parseFloat(s.paddingLeft);
+  };
   if(gapPolicy==='first-empty-header-gap'&&hitRoot.matches('[data-app-shell-main-pane]')&&
      readingViewport?.matches('[data-app-action-timeline-scroll]')&&readingRoot?.parentElement===readingViewport&&
      isNativeScrollRegion(readingViewport,viewportFocus,document)&&excludedRects.length===1){
    const rails=readingRoot.querySelectorAll(':scope > [data-thread-user-message-navigation-content]');
    const rail=rails.length===1?rect(rails[0]):null,v=rect(readingViewport),area=excludedRects[0];
-   const x=v.left+16,y=h.bottom+8;
-   if(rail?.width>0&&rail.left>=x+44&&rail.right<=v.right+1&&v.top<=h.bottom&&
+   const y=h.bottom+8;
+   const lead=rail?.left-v.left;
+   const padding=lead>=0&&lead<48?emptyPadding(rails[0]):0;
+   const x=v.left+(lead>=60?16:8);
+   if(rail?.width>0&&lead+padding>=48&&rail.right<=v.right+1&&v.top<=h.bottom&&
       Math.abs(area.x-v.x)<1&&Math.abs(area.y-h.bottom)<1&&Math.abs(area.width-v.width)<1&&
       area.height>=48&&area.y+area.height<=v.bottom+1&&y+32<=v.bottom){
     gutter=true;r.x=x;r.y=y;
+    if(padding>0)paddingRail=rails[0];
     // No horizontal search into the text column. The reading root itself
     // may back the button, but no descendant, control or text may do so.
     gapPolicy=null;
@@ -268,9 +294,16 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
       const host=paintStyle(node),left=px(style.left),top=px(style.top),width=px(style.width),height=px(style.height);
       const paddingWidth=host.boxSizing==='border-box'?px(host.width)-px(host.borderLeftWidth)-px(host.borderRightWidth):px(host.width)+px(host.paddingLeft)+px(host.paddingRight);
       const paddingHeight=host.boxSizing==='border-box'?px(host.height)-px(host.borderTopWidth)-px(host.borderBottomWidth):px(host.height)+px(host.paddingTop)+px(host.paddingBottom);
-      if(node===readingRoot||style.content!=='""'||host.position==='static'||style.position!=='absolute'||style.boxSizing!=='border-box'||!['left','top','right','bottom','width','height'].every(k=>Number.isFinite(px(style[k])))||![paddingWidth,paddingHeight].every(Number.isFinite)||left+width>paddingWidth||px(style.right)+width>paddingWidth||top+height>paddingHeight||px(style.bottom)+height>paddingHeight||['marginLeft','marginTop','marginRight','marginBottom'].some(k=>px(style[k])!==0)||['transform','translate','rotate','scale','boxShadow','textShadow','filter','backdropFilter','offsetPath','borderImageSource'].some(k=>style[k]!=='none')||!['none','hidden'].includes(style.outlineStyle)||style.zoom!=='1'){stage='reading-paint-decoration';return reject();}
+      // A sticky heading may fade upwards, beyond its own top. Its empty
+      // absolute decoration cannot reach the fixed gutter if it is confined
+      // horizontally to an untransformed box entirely to the right.
+      const risesAbove=()=>gutter&&host.position==='sticky'&&style.pointerEvents==='none'&&
+       /^-\d+(?:\.\d+)?px$/.test(style.top)&&style.left==='0px'&&style.right==='0px'&&
+       width===paddingWidth&&px(style.bottom)===paddingHeight&&height===-parseFloat(style.top)&&
+       rect(node).left>=r.x+r.width&&untransformedToPane(node);
+      if(node===readingRoot||style.content!=='""'||host.position==='static'||style.position!=='absolute'||style.boxSizing!=='border-box'||!['left','right','width','height'].every(k=>Number.isFinite(px(style[k])))||![paddingWidth,paddingHeight].every(Number.isFinite)||left+width>paddingWidth||px(style.right)+width>paddingWidth||!(top+height<=paddingHeight&&px(style.bottom)+height<=paddingHeight||risesAbove())||['marginLeft','marginTop','marginRight','marginBottom'].some(k=>px(style[k])!==0)||['transform','translate','rotate','scale','boxShadow','textShadow','filter','backdropFilter','offsetPath','borderImageSource'].some(k=>style[k]!=='none')||!['none','hidden'].includes(style.outlineStyle)||style.zoom!=='1'){stage='reading-paint-decoration';return reject();}
      }
-     if(node!==readingRoot){const box=rect(node);if(paintBlocksGap(node,box)){stage='reading-paint-overlap';return reject();}}
+     if(node!==readingRoot&&node!==paddingRail){const box=rect(node);if(paintBlocksGap(node,box)){stage='reading-paint-overlap';return reject();}}
     }else{
      textBatch.push(node);
     }
@@ -321,7 +354,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    const x=r.x+dx,y=r.y+dy;
    const hits=document.elementsFromPoint(x,y),top=hits[0];
    const background=top===button?hits.find(n=>n!==button):top;
-   if(button&&buttonHit&&top!==button||background!==hitRoot&&background!==readingRoot&&background!==readingViewport)return reject();
+   if(button&&buttonHit&&top!==button||background!==hitRoot&&background!==readingRoot&&background!==readingViewport&&(!paddingRail||background!==paddingRail))return reject();
   }
   // Match the observed header layer; never escalate above native dialogs.
   stage='header-layer';

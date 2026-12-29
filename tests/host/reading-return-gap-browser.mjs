@@ -130,6 +130,25 @@ try{
   document.head.append(pseudo);out.gutterPseudo=!accepts()&&why==='reading-paint-decoration';pseudo.remove();
   rail.lastElementChild.append(obstacle);obstacle.style.top='64px';obstacle.style.left='241px';
   out.gutterNested=!accepts()&&why==='reading-paint-overlap';obstacle.remove();
+  const originalRail=rail.style.cssText;
+  rail.style.cssText='margin-left:29.25px;padding-left:20px;position:relative';
+  const narrow=()=>{why=null;const slot=gapModule.nativeReturnGapRect(fixed);return slot?.x===228&&slot?.y===60;};
+  out.paddedRail=narrow();
+  const heading=document.createElement('div');heading.id='sticky';heading.style.cssText='position:sticky;top:52px;height:48px';
+  rail.prepend(heading);
+  const fade='#sticky::before{content:"";position:absolute;box-sizing:border-box;pointer-events:none;left:0;right:0;bottom:100%;top:-84px;height:84px;background:linear-gradient(white,transparent)}';
+  pseudo.textContent=fade;document.head.append(pseudo);
+  out.stickyFadeOutsideGutter=narrow();
+  masked=true;root.style.visibility='hidden';out.maskedPadding=narrow();root.style.visibility='';masked=false;
+  pseudo.textContent=fade+'#sticky::before{left:-25px}';out.sidewaysFadeBlocked=!narrow();
+  pseudo.textContent=fade;heading.style.transform='rotate(9deg)';out.rotatedFadeBlocked=!narrow();heading.style.transform='';
+  heading.remove();pseudo.remove();
+  for(const [key,value] of [['paddingLeft','10px'],['backgroundColor','red'],['cursor','pointer'],['borderLeft','1px solid'],['transform','translateY(1px)']]){
+   const prior=rail.style.cssText;rail.style[key]=value;out['rejectRail'+key]=!narrow();rail.style.cssText=prior;
+  }
+  rail.setAttribute('role','button');out.railNotAControl=!narrow();rail.removeAttribute('role');
+  rail.append(obstacle);out.protectedPadding=!narrow();obstacle.remove();
+  rail.style.cssText=originalRail;out.wideAfterNarrow=accepts();
   rail.replaceChildren(...originalChildren);rail.removeAttribute('data-thread-user-message-navigation-content');
   viewport.scrollTop=0;viewport.removeAttribute('data-app-action-timeline-scroll');q('#hit').removeAttribute('data-app-shell-main-pane');
   viewport.focus();out.nativeRegionFocusRetained=document.activeElement===viewport&&ok();

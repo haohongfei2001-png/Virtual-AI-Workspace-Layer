@@ -28,13 +28,34 @@ export function checkCadence(samples,period){
  }
  return summary;
 }
+// Synthetic project only. A browser may retarget a click, or never deliver
+// it to the top document. Keep the three input phases even on failed runs.
+export function verifyPressTargets(events){
+ assert.equal(events.length,40*3,'incomplete top-document gesture trace');
+ for(const [i,event] of events.entries()){
+  assert.equal(event.type,['pointerdown','pointerup','click'][i%3],'unexpected gesture phase '+i);
+  assert.equal(event.target,Math.floor(i/3)%2?'workspace':'reading','wrong gesture target '+i);
+ }
+}
 export async function replayClicks({page,points,report,preserved,original}){
  const rows=report.cadence=[];
  // Deliberately fixed times. No await-visible, selector retries or recalibration
  // from a slow run. The previous series stays in the report, unfiltered.
  for(const period of [300,150,60]){
   const row={period,planned:40,sent:[],samples:[]};rows.push(row);
-  await page.evaluate(()=>{turnSamples.length=0;window.gestureIndex=0;});
+  await page.evaluate(()=>{
+   turnSamples.length=0;window.gestureIndex=0;
+   const trace=[],controller=new AbortController();
+   window.takePressTrace=()=>{controller.abort();return trace;};
+   const record=e=>{
+    if(!e.isTrusted)return;
+    const name=e.target.closest('button')?.getAttribute('aria-label');
+    const target=name==='返回工作空间'?'workspace':name==='返回原生阅读'?'reading':'other';
+    trace.push({type:e.type,target,stamp:e.timeStamp,at:performance.now()});
+   };
+   for(const phase of ['pointerdown','pointerup','click'])
+    document.addEventListener(phase,record,{capture:true,passive:true,signal:controller.signal});
+  });
   const base=performance.now();
   for(let i=0;i<40;i++){
    const due=base+i*period,point=points[i%2];
@@ -43,9 +64,10 @@ export async function replayClicks({page,points,report,preserved,original}){
    await page.mouse.click(point.x+point.width/2,point.y+point.height/2);
   }
   await pause(350);
-  const delivery=await page.evaluate(()=>({samples:turnSamples,count:gestureIndex}));
-  row.samples=delivery.samples;row.received=delivery.count;
+  const delivery=await page.evaluate(()=>({samples:turnSamples,count:gestureIndex,trace:window.takePressTrace()}));
+  row.samples=delivery.samples;row.received=delivery.count;row.trace=delivery.trace;
   assert.equal(row.received,row.planned);
+  verifyPressTargets(row.trace);
   row.result=checkCadence(row.samples,period);
   // Fivefold is an overload probe. Wrong, late or dropped input is still
   // a correctness failure. Keep all timings separate from the sustained gate.
