@@ -8,12 +8,20 @@ VAIWL 希望把分散的原生项目和聊天整理成清晰、可回溯的浏�
 
 **开发中，尚未发布：`NOT_RELEASE_READY`。Free 尚未完成完整验收。**
 
-- `main` 当前仅承载项目首页说明；完整开发代码、测试与文档位于 [`codex/vaiwl-free-first-20261013`](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/tree/codex/vaiwl-free-first-20261013)。
+- `main` 承载项目首页与权威设计原件；完整开发代码、测试与文档位于 [`codex/vaiwl-free-first-20261013`](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/tree/codex/vaiwl-free-first-20261013)。
 - 当前实施入口是 Draft [PR #16](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/16)，其 base 为计划 [PR #15](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/15) 的分支；两者尚未合并到 `main`。
 - 默认 Host 开发包的真实 ChatGPT 上下文仍以 `UNVERIFIED_FAIL_CLOSED` 处理，生产元数据、发送与 ACK 确认链路尚未完整启用。
 - 现有离线测试、合成页面、真实浏览器 / IndexedDB / MV3 测试各有证据边界，不能据此认定已适配真实 ChatGPT 或可供日常使用。
 
 本页核验日期：**2026-10-15（北京时间）**。最新实现、失败项与验收证据以开发分支的 [STATUS](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/blob/codex/vaiwl-free-first-20261013/docs/STATUS.md) 为准。
+
+## 权威设计
+
+VAIWL 正式扩展须高还原 [2026-12-29 权威设计](design/approved/2026-12-29/)。总览保留 ChatGPT 常用入口。项目内的早期聊天向下展开、原位收起。查找、工作集、片段与设置集中在「工作空间」菜单。
+
+[交互原型](design/approved/2026-12-29/VAIWL-Design.html) · [六页设计稿](design/approved/2026-12-29/VAIWL-Design.pdf) · [浅色](design/approved/2026-12-29/VAIWL-Light.png) · [深色](design/approved/2026-12-29/VAIWL-Dark.png)
+
+[设计中心](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/blob/codex/vaiwl-free-first-20261013/DESIGN_CENTER.md)与[审美规范](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/blob/codex/vaiwl-free-first-20261013/AESTHETIC_CENTER.md)随正式开发分支维护。这里收录的是设计定稿，扩展实现与验收状态单独记录。
 
 ## 产品方向
 
