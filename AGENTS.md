@@ -1,8 +1,10 @@
 # VAIWL执行约束
 
+**每次开发前必须先通读最新版[开发中心](DEVELOPMENT_CENTER.md)。** 新任务、续做、缺陷修复和已获授权的分支开发都适用。按[读取顺序](#唯一读取顺序和正式附件)核对现状，先[审视整个产品定义](DEVELOPMENT_CENTER.md#开发入口)，再决定[原任务](TASK_CENTER.md#当前任务)怎么改。
+
 ## 2026-12-29 设计裁定
 
-涉及正式扩展界面时，先读[设计中心](DESIGN_CENTER.md)、[审美规范](AESTHETIC_CENTER.md)和[权威原件](design/approved/2026-12-29/)。后续开发须高还原本版。旧文中「完整 v2.7」保留未被替代的功能与安全要求，冲突的外观、交互和控件位置以本次定稿为准。保留历史证据，不把原型或旧图的通过结果计作本版实装验收。本次仅采纳设计，不启动扩展开发。
+涉及正式扩展界面时，还须对照[设计中心](DESIGN_CENTER.md)、[审美规范](AESTHETIC_CENTER.md)和[权威原件](design/approved/2026-12-29/)。后续开发须高还原本版。旧文中「完整 v2.7」保留未被替代的功能与安全要求，冲突的外观、交互和控件位置以本次定稿为准。保留历史证据，不把原型或旧图的通过结果计作本版实装验收。单独采纳设计不启动扩展开发。
 
 2026-12-29 用户要求借鉴 Turndeck 的研发体系并继续完成产品。[开发中心](DEVELOPMENT_CENTER.md)统筹现有单一计划，[任务中心](TASK_CENTER.md)给出复验顺序。请用同一候选完成归属、导航、输入、恢复与退出复验。提交前运行 [候选包联测](tools/check-product.mjs)，在 STATUS 分开记录隔离回放、实际账户和本人日用。
 
@@ -16,7 +18,7 @@
 
 ## 唯一读取顺序和正式附件
 
-先核对最新实际HEAD/工作区/owner，再读取STATUS（只看实际记录）、AUTHORITY、唯一 `docs/DEVELOPMENT_PLAN.md`，随后CORE_MECHANISMS_V2_8与当前任务的TECHNICAL_ARCHITECTURE/DATA_MODEL/PRIVACY_SAFETY_RECOVERY/INTERACTION_SPEC/FREE_PRO_ACCEPTANCE。
+通读开发中心后，核对最新实际HEAD/工作区/owner，再读取STATUS（只看实际记录）、AUTHORITY、唯一 `docs/DEVELOPMENT_PLAN.md`，随后CORE_MECHANISMS_V2_8与当前任务的TECHNICAL_ARCHITECTURE/DATA_MODEL/PRIVACY_SAFETY_RECOVERY/INTERACTION_SPEC/FREE_PRO_ACCEPTANCE。
 
 生产Host任务必须直接读取仓库 `docs/specs/chatgpt-host/` 的四份现行原件：
 

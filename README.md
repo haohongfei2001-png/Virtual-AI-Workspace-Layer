@@ -6,11 +6,11 @@ Pro在Free之后保留AI虚拟归类/命名、Series、拆合和人工纠错等�
 
 ## 权威设计
 
-正式扩展按 [2026-12-29 定稿](design/approved/2026-12-29/)高还原。先看[设计中心](DESIGN_CENTER.md)与[审美规范](AESTHETIC_CENTER.md)，再用原件对照实际扩展。当前实现进度另见[状态记录](docs/STATUS.md)。
+正式扩展按 [2026-12-29 定稿](design/approved/2026-12-29/)高还原。依据[设计中心](DESIGN_CENTER.md)与[审美规范](AESTHETIC_CENTER.md)，用原件对照实际扩展。当前实现进度另见[状态记录](docs/STATUS.md)。
 
 ## 开发与验收
 
-[开发中心](DEVELOPMENT_CENTER.md)统筹[设计](DESIGN_CENTER.md)、[审美](AESTHETIC_CENTER.md)、[性能与体验](PERFORMANCE_CENTER.md)、[问题](ISSUE_CENTER.md)和[任务](TASK_CENTER.md)。按开发中心说明安装工具后，执行 `node tools/check-product.mjs` 可构建、复验同一候选，并取得隔离报告。保留构建时追加 `--output 新目录`，可加载的文件夹为其中的 `extension/`。
+每次开发前先通读最新版[开发中心](DEVELOPMENT_CENTER.md)，按[开发入口](DEVELOPMENT_CENTER.md#开发入口)审视整个产品定义，再确定修改范围。开发中心统筹[设计](DESIGN_CENTER.md)、[审美](AESTHETIC_CENTER.md)、[性能与体验](PERFORMANCE_CENTER.md)、[问题](ISSUE_CENTER.md)和[任务](TASK_CENTER.md)。按开发中心说明安装工具后，执行 `node tools/check-product.mjs` 可构建、复验同一候选，并取得隔离报告。保留构建时追加 `--output 新目录`，可加载的文件夹为其中的 `extension/`。
 
 ## 唯一正式工作入口
 
