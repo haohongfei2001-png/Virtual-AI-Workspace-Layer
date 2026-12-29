@@ -1,4 +1,5 @@
 import {hasNativeLayer,NATIVE_LAYER_SELECTOR} from './native-layer.mjs';
+import {paneWelcomeCurrent} from './native-home-flow-seam.mjs';
 import {isEmptyViewportMarker,isNativeScrollRegion} from './native-return-gap.mjs';
 import {nativeFlowFailureReasons,snapshotMainMountCheck} from './native-flow-diagnostic.mjs';
 export {nativeFlowFailureReasons} from './native-flow-diagnostic.mjs';
@@ -166,6 +167,43 @@ function samePanelSlot(plan){
   panelPairCurrent(a,plan.reading,plan.document));
 }
 
+// On the native home pane the first grid row is a complete welcome area.
+// The other two members already contain the form and native suggestions.
+// Retain their own tracks and the form's full parent chain, including subgrid.
+function homePaneSlot({root,reading,composer,header,externalSeam,retainedMembers,document:doc}){
+ const footer=externalSeam[2].paneFooter,style=n=>doc.defaultView.getComputedStyle(n);
+ if(root!==externalSeam[2].child||reading.parentElement!==root||composer.parentElement?.parentElement!==root||
+    retainedMembers.length!==1||retainedMembers[0].node!==footer||footer.parentElement!==composer.parentElement||
+    style(root).display!=='grid'||!/^\d+(\.\d+)?px$/.test(style(root).gridTemplateColumns)||
+    style(reading).gridArea!=='auto'||reading.contains(doc.activeElement))return null;
+ const w=rect(reading),c=rect(composer),f=rect(footer),h=rect(header),grid=rect(root);
+ if(![w,c,f,h,grid].every(positive)||Math.abs(w.x-grid.x)>1||Math.abs(w.width-grid.width)>1||
+    Math.abs(w.y-grid.y)>1||w.y+w.height>c.y+1||c.y+c.height>f.y+1)return null;
+ const inset=Math.ceil(Math.max(0,h.y+h.height-w.y));
+ if(w.height-inset<96||w.width<160)return null;
+ return {footer,inset};
+}
+
+function paneSlotCurrent(plan,board){
+ const {paneSlot,root,reading,composer,header,document:doc}=plan;
+ const style=n=>doc.defaultView.getComputedStyle(n),r=rect(reading),css=style(reading);
+ return style(root).display==='grid'&&css.visibility==='hidden'&&css.interactivity==='inert'&&
+  Math.abs(board.x-r.x)<1&&Math.abs(board.width-r.width)<1&&Math.abs(board.y-r.y-paneSlot.inset)<1&&
+  Math.abs(board.y+board.height-r.y-r.height)<1&&board.y>=rect(header).y+rect(header).height-1&&
+  board.y+board.height<=rect(composer).y+1&&board.y+board.height<=rect(paneSlot.footer).y+1;
+}
+
+// Native composer-mode rows have a separate icon over the middle of their
+// full-row button. Require the *same* native obstruction, unchanged button
+// geometry and a point that actually hit that button before and after mount.
+function nativeModeHit(doc,footer,node){
+ if(!footer?.contains(node)||!node.matches('button[data-composer-mode]:enabled'))return null;
+ const b=rect(node),at=x=>doc.elementFromPoint(b.x+x*b.width,b.y+b.height/2);
+ const center=at(.5);
+ if(!center||!footer.contains(center)||node.contains(center)||!node.contains(at(.85)))return null;
+ return {center,b};
+}
+
 export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()=>false,onRefused=()=>{},onDiagnostic=null,diagnosticScope='all',allowPanelSlot=false}={}) {
  const evidence={kind:'unknown',phase:'inspection',detail:'inspection',node:null,root:null,visited:0};
  const diagnose=reason=>{
@@ -193,7 +231,8 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
   const {reading,header}=inspection,nativeComposer=inspection.composer,win=doc.defaultView;
   const composer=inspection.flowSeam?.version==='native-flow-seam-v1'?(inspection.flowSeam.composerMember??nativeComposer):nativeComposer;
   const nativeComposerChain=[],externalSeam=(inspection.flowSeam?.externalSeam??[]).map(value=>({...value,attrs:attrs(value.node)}));
-  if(externalSeam.length>2||!sameExternalSeam({externalSeam,document:doc,isOwnedSurface}))return refuse('native-flow-root','wrapper-seam');
+  const pane=externalSeam.length===3&&externalSeam[2].paneFooter;
+  if((externalSeam.length>2&&!pane)||!sameExternalSeam({externalSeam,document:doc,isOwnedSurface}))return refuse('native-flow-root','wrapper-seam');
   if(composer!==nativeComposer){
    if(!plain(composer)||!composer.contains(nativeComposer)||composer.contains(reading)||nativeComposer.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true,contentVisibilityAuto:true})!==true||!retainedBoundary({node:composer,hidden:false},doc))return refuse('native-flow-regions','invalid-regions',composer);
    for(let n=nativeComposer;n!==composer;n=n.parentElement){if(!n||nativeComposerChain.length>=64)return refuse('native-flow-regions','invalid-regions',composer);nativeComposerChain.push({node:n,parent:n.parentElement});}
@@ -258,13 +297,19 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
   }
   const walked=walk(root);evidence.visited=count;
   if(!walked)return refuse(failure??'native-flow-uncovered-branch');
+  const paneSlot=pane&&kind==='home'&&!patchedShells.length&&homePaneSlot({root,reading,composer,header,externalSeam,retainedMembers,document:doc});
+  if(pane&&!paneSlot)return refuse('native-flow-wrapper-paint','wrapper-seam',root);
   if(panelSlot){
    // No wrapper becomes display:contents. Preserve all native columns and
    // margins. Reject layout owners that could reposition an adjacent row.
    for(const n of patchedShells){
     const s=win.getComputedStyle(n);
+    // A horizontal native title or wrapping tab strip can remain intact.
+    // Only ancestors of the insertion point allocate the new panel row.
+    const nativeStrip=!n.contains(reading)&&protectedNodes.some(item=>n.contains(item))&&
+     s.flexDirection==='row'&&['nowrap','wrap'].includes(s.flexWrap);
     if(!['static','relative'].includes(s.position)||s.cssFloat!=='none'||!['block','flow-root','flex'].includes(s.display)||
-       s.display==='flex'&&(s.flexDirection!=='column'||s.flexWrap!=='nowrap'))return refuse('native-flow-wrapper-paint','wrapper-seam',n);
+       s.display==='flex'&&!nativeStrip&&(s.flexDirection!=='column'||s.flexWrap!=='nowrap'))return refuse('native-flow-wrapper-paint','wrapper-seam',n);
    }
    patchedShells.length=0;
   }
@@ -278,11 +323,12 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
   const protectedRegions=[...new Set([header,...protectedNodes,nativeComposer,...retainedMembers.map(m=>m.node)])];
   const nativeControls=controlSnapshot({protectedRegions,document:doc,isOwnedSurface});
   evidence.phase='controls';if(!nativeControls)return refuse('native-flow-protected-controls','protected-controls',root);
+  if(paneSlot)for(const item of nativeControls)if(item.visible)item.modeHit=nativeModeHit(doc,paneSlot.footer,item.node);
   const coordinates=layoutCoordinates({root,header,composer,headerInside,nativeControls});
   evidence.phase='geometry';if(!coordinates)return refuse('native-flow-geometry','geometry',root);
   const readingChain=[];for(let node=reading;node&&node!==doc.documentElement;node=node.parentElement){if(readingChain.length>=64)return refuse('native-flow-regions','reading-chain',node);readingChain.push({node,parent:node.parentElement});}
   evidence.phase='complete';evidence.detail='accepted';evidence.node=null;diagnose('none');
-  return Object.freeze({kind,panelSlot,root,reading,composer,nativeComposer,nativeComposerChain,externalSeam,header,leaves,protectedNodes,protectedRegions,shells,patchedShells,nativeContents,records,nativeChildren,nativeControls,nativeShadowCandidates:nativeControls.shadowCandidates,inactiveMarkers,retainedMembers,flowOrder,markerViewport,focusViewport,readingChain,nativeReadingCurrent:inspection.nativeReadingCurrent,
+  return Object.freeze({kind,panelSlot,paneSlot,root,reading,composer,nativeComposer,nativeComposerChain,externalSeam,header,leaves,protectedNodes,protectedRegions,shells,patchedShells,nativeContents,records,nativeChildren,nativeControls,nativeShadowCandidates:nativeControls.shadowCandidates,inactiveMarkers,retainedMembers,flowOrder,markerViewport,focusViewport,readingChain,nativeReadingCurrent:inspection.nativeReadingCurrent,
    headerInside,document:doc,url:doc.location.href,regionEpoch:inspection.regionEpoch,isOwnedSurface,
    ...coordinates});
  }catch{evidence.phase='exception';return refuse('native-flow-check-failed','exception',null);}
@@ -300,6 +346,7 @@ function sameExternalSeam(plan){
 export function isSameNativeStructure(plan,{allowPresentationChange=false,anchorsOnly=false}={}){
  try {
   if(!plan||plan.document.location.href!==plan.url||!samePanelSlot(plan)||!sameExternalSeam(plan))return false;
+  if(plan.paneSlot&&!paneWelcomeCurrent(plan.reading))return false;
   const anchors=plan.nativeComposerChain.every(({node,parent})=>node.isConnected&&node.ownerDocument===plan.document&&node.parentElement===parent)&&plan.records.every(({node,parent,attrs:before})=>node.isConnected&&node.ownerDocument===plan.document&&node.parentElement===parent&&attrs(node).every((value,i)=>allowPresentationChange&&i<2||value===before[i]))&&
    plan.nativeContents.every(node=>plan.document.defaultView.getComputedStyle(node).display==='contents')&&
    (!plan.focusViewport||isNativeScrollRegion(plan.focusViewport,'native-scroll-region',plan.document));
@@ -352,6 +399,13 @@ export function flowLayoutRules(plan,{id,exitId,workspaceId}) {
  // separate active selector still conceals private content for native layers.
  const geometry=`:is(${active},body:has(#${exitId}:popover-open[data-va-gesture="${id}"]))`;
  const select=(name)=>`${geometry} [data-va-flow-${name}="${id}"]`;
+ if(plan.paneSlot){
+  // Explicit placement keeps the auto-placed welcome in row one when the
+  // frame joins it. Size containment stops iframe minima resizing the tracks.
+  return `${select('reading')}{grid-area:1/1!important;visibility:hidden!important;interactivity:inert!important;pointer-events:none!important}
+${active} #${workspaceId}{display:flex!important;visibility:visible!important;grid-area:1/1!important;place-self:stretch!important;min-height:0!important;min-width:0!important;contain:size!important;margin-top:${plan.paneSlot.inset}px!important}
+`;
+ }
  if(plan.panelSlot){
   // Preserve the DOM tree and native controls. The empty switch is the
   // only condition for the mask, including during shutdown without JS.
@@ -361,6 +415,29 @@ export function flowLayoutRules(plan,{id,exitId,workspaceId}) {
 `;
  }
  const workspaceRow=plan.flowOrder.indexOf(plan.reading)+1,composerRow=plan.flowOrder.indexOf(plan.composer)+1;
+ // The pane's outer footer already owns the bottom safe area and the
+ // inner form owns its max-width. Adding the old inset here moves the
+ // native editor twice when switching between reading and the workspace.
+ const paneThread=plan.kind==='conversation'&&plan.root.matches('[data-app-action-timeline-scroll]')&&
+  plan.root.closest('[data-app-shell-main-pane]')&&plan.composer.parentElement===plan.root&&
+  plan.composer.matches('div:has(> [data-thread-scroll-footer]:only-child)')&&
+  plan.composer.querySelector('form[data-chatgpt-composer][data-composer-placement="thread"]');
+ if(paneThread&&plan.focusViewport===plan.root&&plan.reading.parentElement===plan.root&&
+    plan.rootPosition==='static'&&plan.document.defaultView.getComputedStyle(plan.composer).position==='absolute'){
+  // Do not collapse a virtualized timeline. That changes its scroll range,
+  // can recycle the current message and toggles the native jump button.
+  // The sticky member takes exactly zero net block space in the same port.
+  const pad=parseFloat(plan.document.defaultView.getComputedStyle(plan.root).paddingTop);
+  const head=Math.ceil(plan.top-plan.rootTop),footer=Math.ceil(rect(plan.composer).height);
+  if(Number.isFinite(pad)&&pad>=head&&pad<=head+96&&footer>0){
+   const reserved=Math.max(plan.composerClearance,56)+8;
+   const used=head+footer+reserved;
+   return `${select('reading')}{visibility:hidden!important;interactivity:inert!important;pointer-events:none!important}
+${active} #${workspaceId}{display:flex!important;visibility:visible!important;position:sticky!important;inset:${head-pad}px auto auto auto!important;overflow-anchor:none!important;width:100%!important;min-height:0!important;height:calc(100dvh - ${used}px)!important;margin:${head-pad}px 0 calc(${used+pad-head}px - 100dvh)!important;contain:size!important}
+`;
+  }
+ }
+ const footerWidth=gap=>paneThread?'100%':`min(calc(100% - ${gap}px),${plan.composerWidth}px)`;
  const rows=plan.flowOrder.map(node=>node===plan.reading?'minmax(96px,1fr)':'auto').join(' ');
  // Follow the existing containing block horizontally, including native NAV
  // collapse. A captured viewport-left cap can remain safely but visibly too
@@ -371,14 +448,14 @@ export function flowLayoutRules(plan,{id,exitId,workspaceId}) {
  // Keep native outer margins: rootTop already includes that displacement.
  // Zeroing them moves an ordinary flow root underneath the native titlebar,
  // making a previously clear return gap overlap the workspace after mounting.
- return `${select('root')}{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:${rows}!important;box-sizing:border-box!important;min-height:0!important;height:calc(100dvh - ${plan.rootTop}px)!important;max-height:none!important;width:100%!important;max-width:${maxWidth}!important;padding:${Math.max(0,plan.top-plan.rootTop)}px 0 24px!important;gap:16px!important;overflow:auto!important;align-content:stretch!important;align-items:stretch!important}
+ return `${select('root')}{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:${rows}!important;box-sizing:border-box!important;min-height:0!important;height:calc(100dvh - ${plan.rootTop}px)!important;max-height:none!important;width:100%!important;max-width:${maxWidth}!important;padding:${Math.max(0,plan.top-plan.rootTop)}px 0 ${paneThread?0:24}px!important;gap:16px!important;overflow:auto!important;align-content:stretch!important;align-items:stretch!important}
 ${select('shell')}{display:contents!important}
 ${select('reading')}{grid-column:1!important;grid-row:${workspaceRow}!important;visibility:hidden!important;interactivity:inert!important;min-height:0!important;height:0!important;overflow:clip!important;margin:0!important;padding:0!important}
-${select('composer')}{grid-column:1!important;grid-row:${composerRow}!important;position:relative!important;inset:auto!important;transform:none!important;align-self:end!important;justify-self:center!important;width:min(calc(100% - 48px),${plan.composerWidth}px)!important;max-width:100%!important;margin:${plan.composerClearance}px 0 0!important}
+${select('composer')}{grid-column:1!important;grid-row:${composerRow}!important;position:relative!important;inset:auto!important;transform:none!important;align-self:end!important;justify-self:center!important;width:${footerWidth(48)}!important;max-width:100%!important;margin:${plan.composerClearance}px 0 0!important}
 ${plan.flowOrder.map((_,i)=>`${select('row-'+i)}{grid-column:1!important;grid-row:${i+1}!important}`).join('\n')}
 ${select('title')},${select('tabs')}{margin:0 24px!important}
 ${active} #${workspaceId}{display:flex!important;visibility:visible!important;grid-column:1!important;grid-row:${workspaceRow}!important;min-width:0!important;min-height:96px!important;align-self:stretch!important}
-@media(max-width:760px){${select('root')}{padding:${Math.max(0,plan.top-plan.rootTop)}px 0 16px!important;gap:12px!important}${select('composer')}{width:min(calc(100% - 18px),${plan.composerWidth}px)!important}${select('title')},${select('tabs')}{margin-inline:9px!important}}
+@media(max-width:760px){${select('root')}{padding:${Math.max(0,plan.top-plan.rootTop)}px 0 ${paneThread?0:16}px!important;gap:12px!important}${select('composer')}{width:${footerWidth(18)}!important}${select('title')},${select('tabs')}{margin-inline:9px!important}}
 `;
 }
 
@@ -397,6 +474,7 @@ export function validateCriticalLayout(plan,{workspace,nativeControls=[],nativeS
   if(!positive(board)||!positive(form))return refuse('workspace-composer-empty');
   if(board.width<160||board.height<96)return refuse('workspace-minimum');
   if(board.y<0||board.x<0||board.x+board.width>win.innerWidth+1||board.y+board.height>win.innerHeight+1)return refuse('workspace-viewport');
+  if(plan.paneSlot&&!paneSlotCurrent(plan,board))return refuse('retained-overlap');
   if(plan.panelSlot){
    const slot=plan.panelSlot,port=rect(slot.port),css=win.getComputedStyle(plan.reading);
    if(!samePanelSlot(plan)||workspace.nextElementSibling!==plan.reading||css.visibility!=='hidden'||css.interactivity!=='inert'||
@@ -437,6 +515,10 @@ export function validateCriticalLayout(plan,{workspace,nativeControls=[],nativeS
    if(r.x<0||r.y<0||r.x+r.width>win.innerWidth+1||r.y+r.height>win.innerHeight+1)return refuse('control-viewport');
    const hit=doc.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
    if(!hit||!(node===hit||node.contains(hit))){
+    if(plan.paneSlot){
+     const prior=plan.nativeControls.find(item=>item.node===node&&item.parent===node.parentElement)?.modeHit;
+     if(prior&&prior.center===hit&&Object.keys(r).every(k=>Math.abs(prior.b[k]-r[k])<1)&&nativeModeHit(doc,plan.paneSlot.footer,node)?.center===hit)continue;
+    }
     // Same failed hit, before native layout restoration. Fixed numeric geometry
     // and classifications only: no native text, attribute values or identity.
     const h=hit?rect(hit):{x:0,y:0,width:0,height:0},hs=hit?win.getComputedStyle(hit):null;

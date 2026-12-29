@@ -32,6 +32,26 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    return s.pointerEvents==='none'&&s.opacity==='1'&&(s.backgroundColor==='rgba(0, 0, 0, 0)'||headerLayout==='plain-containers'&&/^rgb\(\d+, \d+, \d+\)$/.test(s.backgroundColor))&&s.backgroundImage==='none'&&s.mixBlendMode==='normal'&&['borderLeftWidth','borderRightWidth','borderTopWidth','borderBottomWidth'].every(k=>s[k]==='0px')&&['none','hidden'].includes(s.outlineStyle)&&['transform','translate','rotate','scale','filter','backdropFilter','boxShadow','textShadow','offsetPath','clipPath','maskImage'].every(k=>s[k]==='none')&&s.zoom==='1'&&['::before','::after'].every(p=>['none','normal'].includes(win.getComputedStyle(n,p).content));
   };
   const h=rect(header),s=rect(slot),r={x:s.x+8,y:h.y+8,width:32,height:32},gapBlocks=[];
+  // In the pane layout the transcript scrolls *behind* the titlebar. Keep a
+  // single stable return position in its actual side gutter, below the bar.
+  // A wide viewport alone is not proof. Require the native transcript rail,
+  // the exact viewport bounds and a complete paint/hit proof in that gutter.
+  let gutter=false;
+  if(gapPolicy==='first-empty-header-gap'&&hitRoot.matches('[data-app-shell-main-pane]')&&
+     readingViewport?.matches('[data-app-action-timeline-scroll]')&&readingRoot?.parentElement===readingViewport&&
+     isNativeScrollRegion(readingViewport,viewportFocus,document)&&excludedRects.length===1){
+   const rails=readingRoot.querySelectorAll(':scope > [data-thread-user-message-navigation-content]');
+   const rail=rails.length===1?rect(rails[0]):null,v=rect(readingViewport),area=excludedRects[0];
+   const x=v.left+16,y=h.bottom+8;
+   if(rail?.width>0&&rail.left>=x+44&&rail.right<=v.right+1&&v.top<=h.bottom&&
+      Math.abs(area.x-v.x)<1&&Math.abs(area.y-h.bottom)<1&&Math.abs(area.width-v.width)<1&&
+      area.height>=48&&area.y+area.height<=v.bottom+1&&y+32<=v.bottom){
+    gutter=true;r.x=x;r.y=y;
+    // No horizontal search into the text column. The reading root itself
+    // may back the button, but no descendant, control or text may do so.
+    gapPolicy=null;
+   }
+  }
   // Some native chat headers contain a Project breadcrumb in the original
   // left gutter. Select an empty gap without moving or covering native controls.
   // The complete paint, hit-test and protected-region proof below still applies.
@@ -48,7 +68,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    blocks.sort((a,b)=>a.x-b.x);
    for(const b of blocks)if(overlap(r,b))r.x=b.x+b.width+8;
   }
-  if(![h.x,h.y,h.width,h.height,s.x,s.y,s.width,s.height,...Object.values(r)].every(Number.isFinite)||r.x<0||r.y<0||r.x+r.width>win.innerWidth||r.y+r.height>win.innerHeight||r.x<h.x||r.x+r.width>h.right||r.y<h.y||r.y+r.height>h.bottom||r.x<s.x||r.x+r.width>s.right||r.y<s.y||r.y+r.height>s.bottom)return reject();
+  if(![h.x,h.y,h.width,h.height,s.x,s.y,s.width,s.height,...Object.values(r)].every(Number.isFinite)||r.x<0||r.y<0||r.x+r.width>win.innerWidth||r.y+r.height>win.innerHeight||r.x<h.x||r.x+r.width>h.right||r.x<s.x||r.x+r.width>s.right||!gutter&&(r.y<h.y||r.y+r.height>h.bottom||r.y<s.y||r.y+r.height>s.bottom))return reject();
   stage='button';
   if(button){const style=win.getComputedStyle(button);if(button.hidden||button.inert||button.disabled||style.display==='none'||style.visibility!=='visible'||Number(style.opacity)!==1||style.pointerEvents==='none')return reject();const b=rect(button);if(button.parentElement!==document.body||![b.y-r.y,b.width-r.width,b.height-r.height].every(v=>Math.abs(v)<0.01))return reject();}
   stage='hit-root';
@@ -239,7 +259,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
   if(button&&Math.abs(rect(button).x-r.x)>=0.01)return reject();
   stage='protected-regions';
   const visual=win.visualViewport;if(visual&&(visual.scale!==1||visual.offsetLeft!==0||visual.offsetTop!==0))return reject();
-  for(const box of [...excluded.map(rect),...excludedRects])if(![box.x,box.y,box.width,box.height].every(Number.isFinite)||overlap(r,box))return reject();
+  for(const box of [...excluded.map(rect),...excludedRects])if(![box.x,box.y,box.width,box.height].every(Number.isFinite)||overlap(r,box)&&!(gutter&&box===excludedRects[0]))return reject();
   // Only these two explicit, pointer-transparent layout wrappers may occupy
   // the gap. Native descendants, even tiny controls between hit points, win.
   stage='header-paint';

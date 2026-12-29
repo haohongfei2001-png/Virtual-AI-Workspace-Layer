@@ -81,7 +81,9 @@ export function profileElement(document,profile,selector,route=null){
    // Chat pages may omit the home-only wrapper. Admit only the same visible
    // native navigation with the already-observed conversation-row grammar;
    // an existing hidden/ambiguous wrapper never triggers this fallback.
-   const selected=original.length===0&&profile.sidebarBoundaryFallback?oneVisible(document,document,profile.sidebarBoundaryFallback,excluded):oneVisible(document,document,profile.sidebarBoundary,excluded);
+   const fallback=profile.nativePaneFlow==='pane-v1'&&profile.sidebarBoundaryFallback?
+    profile.sidebarBoundaryFallback+',nav:not([data-app-navigation-rail]):has('+paneLink+')':profile.sidebarBoundaryFallback;
+   const selected=original.length===0&&fallback?oneVisible(document,document,fallback,excluded):oneVisible(document,document,profile.sidebarBoundary,excluded);
    if(!selected||selected.closest(excluded))return null;
    root=selected;
    if(root.matches(selector))return root;
@@ -100,6 +102,63 @@ export function profileElement(document,profile,selector,route=null){
   if(profile.visibleLayoutBoundary===true&&['nativeLayout','nativeHomeLayout'].some(name=>['header','navigationSlot','returnHitRoot'].some(key=>profile[name]?.[key]===selector)))return oneVisible(document,root,selector);
   const nodes=root.querySelectorAll(selector);
   return nodes.length===1?nodes[0]:null;
+ }catch{return null;}
+}
+
+// The pane's native project control only expands a group. Its label and
+// identity must agree with the small visible button, never a menu or a
+// container-wide text read. No URL or actionable project handle is supplied.
+const paneContainer='[data-sidebar-project-container-id]';
+const paneRow='div[data-sidebar-drop-disabled][role="listitem"]';
+const paneArchive='div[data-sidebar-archive-chatgpt-id][data-sidebar-cycle-item][role="group"][data-sidebar-indicator]';
+const paneLink=paneRow+' > div[data-sidebar-archive-key][data-sidebar-archive-motion] > div[data-sidebar-active-conversation] > '+
+ paneArchive+' > div > div > div[data-thread-title-trigger] > a[data-interactive-row-link][data-discover][href][aria-label]';
+const paneGroup='div[role="group"][data-sidebar-project-mode="chatgpt"][data-app-action-sidebar-project-id][data-app-action-sidebar-project-label][data-app-action-sidebar-project-row]';
+const paneExcluded=excluded+',[inert],[aria-disabled="true"]';
+export function paneProjectHeader(document,profile,nav,group){
+ try{
+  if(profile.nativePaneFlow!=='pane-v1'||!group?.matches(paneGroup)||!nav?.matches('nav:not([data-app-navigation-rail])')||
+     group.closest('nav')!==nav||group.closest(paneExcluded))return null;
+  const header=group.parentElement,drop=header?.parentElement,container=drop?.parentElement;
+  if(header?.tagName!=='DIV'||!drop?.matches('div[data-chatgpt-project-conversation-drop-target]')||
+     !container?.matches(paneContainer)||container.firstElementChild!==drop||drop.firstElementChild!==header||
+     !nav.contains(container)||group.closest(paneContainer)!==container||
+     header.querySelectorAll(':scope > [data-app-action-sidebar-project-row]').length!==1)return null;
+  const projectId=group.getAttribute('data-app-action-sidebar-project-id');
+  if(!/^g-p-[0-9a-f]{32}$/.test(projectId))return null;
+  const buttons=group.querySelectorAll('button[data-sidebar-row-label][aria-expanded]'),button=buttons[0];
+  if(buttons.length!==1||button.matches(':disabled')||button.closest(paneExcluded)||
+     button.closest('[data-app-action-sidebar-project-row]')!==group||!navigationVisible(document,button))return null;
+  const expanded=button.getAttribute('aria-expanded'),nativeTitle=group.getAttribute('data-app-action-sidebar-project-label');
+  if(!['true','false'].includes(expanded)||!nativeTitle||nativeTitle.length>200||nativeTitle.trim()!==nativeTitle||
+     button.textContent.trim()!==nativeTitle)return null;
+  return {projectId,nativeTitle,container,drop,header,expanded:expanded==='true'};
+ }catch{return null;}
+}
+
+// Make a bounded association for this one visible row. The container marker
+// alone can also occur on ordinary navigation groups. Neither a bare route
+// nor a second project elsewhere in the sidebar can supply the missing proof.
+export function paneProjectMember(document,profile,urlPolicy,nav,anchor){
+ try{
+  if(profile.nativePaneFlow!=='pane-v1'||!anchor?.matches(paneLink)||anchor.closest(paneExcluded)||
+     anchor.closest('nav')!==nav||!navigationVisible(document,anchor))return null;
+  const row=anchor.closest(paneRow),drop=row?.closest('div[data-chatgpt-project-conversation-drop-target]'),container=drop?.parentElement;
+  if(!container?.matches(paneContainer)||!nav.contains(container)||row.parentElement?.closest(paneRow)||
+     row.closest(paneContainer)!==container||row.querySelectorAll('a[href]').length!==1)return null;
+  const header=drop.firstElementChild;
+  const group=header?.querySelector(':scope > [data-app-action-sidebar-project-row]');
+  const project=paneProjectHeader(document,profile,nav,group);
+  if(!project?.expanded||project.container!==container||project.drop!==drop||project.header!==header)return null;
+  const list=header.nextElementSibling;
+  if(!list?.matches('div[aria-hidden="false"]')||!list.contains(row))return null;
+  const href=anchor.getAttribute('href'),target=urlPolicy.parse(href);
+  if(target.kind!=='conversation'||target.containerHint!==project.projectId||
+     !/^\/g\/g-p-[0-9a-f]{32}\/c\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(href)||
+     anchor.href!==target.navigationURL)return null;
+  const title=anchor.getAttribute('aria-label');
+  if(!title||title.length>200||title.trim()!==title||anchor.textContent.trim()!==title)return null;
+  return {projectId:project.projectId,nativeTitle:project.nativeTitle,conversationId:target.conversationId};
  }catch{return null;}
 }
 

@@ -22,15 +22,15 @@ const nativeFlowSeam=Object.freeze({version:'native-flow-seam-v1',rootSelectors:
 // The observed Chinese desktop surface is a candidate, not an authority profile.
 // Unsupported membership/send/risk grammars stay absent; no synthetic NONE/ACK.
 export const CHATGPT_OBSERVED_PROFILE=Object.freeze({
- id:'chatgpt-zh-desktop-observed-20261018',revision:12,reconstruction:false,liveVerified:false,
+ id:'chatgpt-zh-desktop-observed-20261018',revision:13,reconstruction:false,liveVerified:false,
  memberAssociation:'route-linked-project-panel-v1',
  nativeProjectLayout:'panel-after-composer',
- nativeFlowSeam,
+ nativeFlowSeam,nativePaneFlow:'pane-v1',
  visibleLayoutBoundary:true,
  sidebarComposition:'partitioned-flow-v1',
  sidebarBoundary:CHATGPT_SIDEBAR_SELECTOR,
  sidebarBoundaryFallback:'nav:not([data-app-navigation-rail]):has([data-app-action-sidebar-section] [data-sidebar-chatgpt-conversation-key])',
- projectListBoundary:'main[data-app-shell-main-surface] [data-app-shell-main-content-layout] [role="main"]:has(h1 > button):has([role="tabpanel"])',
+ projectListBoundary:'main[data-app-shell-main-surface] :is([data-app-shell-main-content-layout],[data-app-shell-main-pane]) [role="main"]:has(h1 > button):has([role="tabpanel"])',
  regions:Object.freeze({projects:'nav:not([data-app-navigation-rail])',history:'nav:not([data-app-navigation-rail])',members:'[role="tabpanel"]',moveMenu:':not(*)'}),
  controls:'a[href]',conversationControls:'a[href]',maxCandidates:256,
  currentBody:CHATGPT_SELECTION_CURRENT_BODY,
@@ -42,20 +42,20 @@ export const CHATGPT_OBSERVED_PROFILE=Object.freeze({
  nativeLayout:Object.freeze({
   header:'[data-app-shell-titlebar]:has([data-app-shell-main-titlebar])',navigationSlot:'[data-app-shell-main-titlebar]',
   readingViewport:'[data-app-action-timeline-scroll]',viewportFocus:'native-scroll-region',viewportMarkers:'empty-div-v1',
-  reading:'[data-app-action-timeline-scroll] > :not([data-thread-scroll-footer]):not(div:empty)',
-  composer:'[data-app-action-timeline-scroll] > [data-thread-scroll-footer]',
+  reading:'[data-app-action-timeline-scroll] > :not([data-thread-scroll-footer]):not(div:has(> [data-thread-scroll-footer])):not(div:empty)',
+  composer:'[data-app-action-timeline-scroll] > :is([data-thread-scroll-footer],div:has(> [data-thread-scroll-footer]:only-child))',
   historyList:'nav:not([data-app-navigation-rail]) [data-app-action-sidebar-section] > div > div[aria-hidden]:has([data-sidebar-chatgpt-conversation-key])',
-  returnPlacement:'header-gap',returnHitRoot:'[data-app-shell-main-content-layout]',
+  returnPlacement:'header-gap',returnHitRoot:':is([data-app-shell-main-content-layout],[data-app-shell-main-pane])',
   headerLayout:'plain-containers',gapPolicy:'first-empty-header-gap',
  }),
  // The native home composer is centered, outside the welcome region. Never
  // use the whole home main/scroll container: it also owns input and tools.
  nativeHomeLayout:Object.freeze({
   header:'[data-app-shell-titlebar]:has([data-app-shell-main-titlebar])',navigationSlot:'[data-app-shell-main-titlebar]',
-  reading:'main [role="main"] .home-composer-anchor',
+  reading:'main [role="main"] .home-composer-anchor, main [data-app-shell-main-pane] [role="main"] > div > div > div > div:has(h1):not(:has(form)):has(+ div form[data-chatgpt-composer])',
   composer:'main form[data-chatgpt-composer][data-composer-placement="home"]',
   historyList:'nav:not([data-app-navigation-rail]) [data-app-action-sidebar-section] > div > div[aria-hidden]:has([data-sidebar-chatgpt-conversation-key])',
-  returnPlacement:'header-gap',returnHitRoot:'[data-app-shell-main-content-layout]',
+  returnPlacement:'header-gap',returnHitRoot:':is([data-app-shell-main-content-layout],[data-app-shell-main-pane])',
   headerLayout:'transparent-containers',
  }),
 });
@@ -68,7 +68,7 @@ export function selectHostSurfaceProfile(id){
 /** One bounded DOM-readiness wait before the first handshake. No account read,
  * retry or authority reuse: a changed document/route must start independently. */
 export function waitForNativeLayout({document,profile,timeoutMs=6000,signal=null,onFailure=()=>{}}){
- const href=document.location.href,urlPolicy=createURLPolicy({origin:new URL(href).origin}),route=urlPolicy.parse(href);
+ const href=document.location.href,urlPolicy=createURLPolicy({origin:new URL(href).origin,nativeProjectGrammar:profile?.nativePaneFlow}),route=urlPolicy.parse(href);
  // Candidate route is enough for presentation readiness, never for P identity.
  const project=['project','project-candidate'].includes(route.kind)&&profile?.nativeProjectLayout==='panel-after-composer';
  const layout=route.kind==='home'?profile?.nativeHomeLayout:route.kind==='conversation'||project?profile?.nativeLayout:null;
@@ -89,6 +89,10 @@ export function waitForNativeLayout({document,profile,timeoutMs=6000,signal=null
   const rect=node=>{const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
   let readingRect=rect(reading);
   if(readingViewport){const v=rect(readingViewport),h=rect(header),c=rect(composer),x=Math.max(0,v.x),y=Math.max(0,v.y,h.y+h.height);readingRect={x,y,width:Math.min(win.innerWidth,v.x+v.width)-x,height:Math.min(win.innerHeight,v.y+v.height,c.y)-y};}
+  if(!readingViewport&&profile.nativePaneFlow==='pane-v1'&&returnHitRoot.matches('[data-app-shell-main-pane]')){
+   const top=Math.max(readingRect.y,header.getBoundingClientRect().bottom);
+   readingRect={...readingRect,y:top,height:readingRect.y+readingRect.height-top};
+  }
   if(readingRect.width<=0||readingRect.height<=0){failure='layout-geometry-empty';return false;}
   return !!nativeReturnGapRect({document,header,slot:navigationSlot,hitRoot:returnHitRoot,onReject:stage=>{failure='layout-geometry-'+stage;},readingRoot:readingViewport?reading:null,readingViewport:readingViewport??null,viewportFocus:layout.viewportFocus??null,viewportMarkers:layout.viewportMarkers??null,headerLayout:layout.headerLayout??null,gapPolicy:layout.gapPolicy??null,excluded:[historyList,composer],excludedRects:[readingRect]});
  };

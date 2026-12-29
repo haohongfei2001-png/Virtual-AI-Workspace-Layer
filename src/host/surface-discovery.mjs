@@ -1,4 +1,4 @@
-import {profileElement,observedProjectListTitle,observedProjectAssociation,navigationVisible,checkedNoProject} from './native-surface-boundary.mjs';
+import {profileElement,observedProjectListTitle,observedProjectAssociation,navigationVisible,checkedNoProject,paneProjectMember} from './native-surface-boundary.mjs';
 import {createBoundedHandleRegistry} from './bounded-handle-registry.mjs';
 import {exactHostRecord} from './contract.mjs';
 
@@ -35,10 +35,12 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
   const hasMoveMenu=!!(profile.regions.moveMenu&&profile.menuConversationIdAttribute&&profile.noneLabel);
   if(hasMoveMenu)document.addEventListener?.('input',onMenuEdit,true);
   const membershipVisible=profile.visibleNavigationOnly?node=>navigationVisible(document,node):undefined;
+  const pane=profile.nativePaneFlow==='pane-v1'&&!document.querySelector('main [data-app-shell-main-content-layout]');
   const unique = selector => profileElement(document,profile,selector,urlPolicy.parse(document.location.href));
   const isProjectList=regionKind=>!!profile.projectListBoundary&&regionKind==='members';
   const hasMemberAssociation=!profile.projectListBoundary&&typeof profile.memberProjectIdAttribute==='string'&&profile.memberProjectIdAttribute.length>0;
   const fingerprint = (node,root,regionKind) => {
+    if(pane&&regionKind==='history'&&!navigationVisible(document,node))return null;
     if(isProjectList(regionKind)){const label=observedProjectListTitle(document,node,root,undefined,membershipVisible);return label?JSON.stringify([node.tagName,node.getAttribute('href'),node.getAttribute('role'),label.nativeTitle,node.disabled===true]):null;}
     return JSON.stringify([node.tagName,node.getAttribute('href'),node.getAttribute('aria-label'),node.getAttribute('role'),node.textContent,node.disabled===true]);
   };
@@ -92,7 +94,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       const reject=code=>{if(!candidateOnly&&summary)summary.rejected[code]=Math.min(256,summary.rejected[code]+1);return false;};
       if(!node?.isConnected||node.ownerDocument!==document)return reject(2);
       if(!node.getClientRects().length)return reject(1);
-      if(profile.visibleNavigationOnly)return navigationVisible(document,node,(code,box,style)=>{
+      if(profile.visibleNavigationOnly||pane)return navigationVisible(document,node,(code,box,style)=>{
         if(!candidateOnly&&code===0&&!summary.firstOutside.length)summary.firstOutside=[box.x,box.y,box.width,box.height,document.defaultView.innerWidth,document.defaultView.innerHeight].map(v=>Number.isFinite(v)?Math.max(-65536,Math.min(65536,Math.round(v))):0);
         if(!candidateOnly&&code>=8&&!summary.firstClip.length)summary.firstClip=[style.display==='contents'?1:0,Math.round(box.width),Math.round(box.height)].map(v=>Math.max(-65536,Math.min(65536,v)));
         return reject(code);
@@ -119,6 +121,9 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
     }
     const limit=Math.max(1,Math.min(256,Number.isInteger(profile.maxCandidates)?profile.maxCandidates:256));
     function candidate(node,root,regionKind,entity) {
+      // A pane disclosure button only expands a list. It must never be
+      // registered as an unresolved project action, even by a broad selector.
+      if(pane&&entity==='project'&&node.tagName==='BUTTON')return null;
       const href=node.getAttribute('href'),parsed=href?urlPolicy.parse(href):null;
       if(entity==='conversation'&&parsed?.kind==='conversation'&&parsed.conversationId===currentConversationId)return null;
       if(entity==='project'&&parsed?.kind==='project'&&parsed.projectId===currentProjectId)return null;
@@ -214,7 +219,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       const region=page.regions[page.region],{kind:regionKind,root}=region;
       if(!root||region.finished){page.region++;continue;}
       if(!region.walker)region.walker=document.createTreeWalker(root,1);
-      const node=region.walker.nextNode();
+      const node=region.pending??region.walker.nextNode();region.pending=null;
       if(!node){region.finished=true;region.walker=null;page.region++;continue;}
       inspected++;
       if(page.priorityNodes?.has(node))continue;
@@ -226,11 +231,26 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       // a sidebar identity query or conflicting title must not disappear merely
       // because a Project relationship was proposed for the same C.
       if(regionKind==='history'&&!panelAssociation&&page.memberIds.size){const parsed=urlPolicy.parse(node.getAttribute('href'));if(parsed.kind==='conversation'&&page.memberIds.has(parsed.conversationId))continue;}
+      const linked=pane&&route.kind==='project'&&regionKind==='history'&&!candidateOnly?
+        paneProjectMember(document,profile,urlPolicy,root,node):null;
+      const sameProject=linked&&route.kind==='project'&&linked.projectId===route.projectId;
+      const project=sameProject&&candidates.find(c=>c.entity==='project'&&c.target.nativeId===linked.projectId);
+      // Keep the verified pair in one bounded observation. On continuation
+      // recheck the actual visible node and label, never carry a witness.
+      if(sameProject&&!project&&limit>1&&candidates.length+2>limit){region.pending=node;break;}
       const item=candidate(node,root,regionKind,regionKind==='projects'?'project':'conversation');
       if(!candidateOnly&&regionKind==='members'&&item)summary.titles++;
       if(regionKind==='projects'||!item||item.target.kind!=='resolved')continue;
       const conversationId=item.target.nativeId;
       if(regionKind==='members'&&visible(root)&&visible(node)&&route.kind==='project'&&(panelAssociation?.projectId===route.projectId||hasMemberAssociation&&root.getAttribute(profile.memberProjectIdAttribute)===route.projectId)){claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:route.projectId,upstreamRevision:null,evidence:evidence('members','current-project-route',...(panelAssociation?['route-linked-member']:[]))});if(currentProjectId===route.projectId)page.memberIds.add(conversationId);}
+      else if(sameProject&&linked.conversationId===conversationId&&item.titleState==='exact'&&
+              (project?project.nativeTitle===linked.nativeTitle:candidates.length<limit)){
+        if(!project)candidates.push({renderKey:'project:'+linked.projectId,entity:'project',nativeTitle:linked.nativeTitle,titleState:'exact',
+          target:{kind:'resolved',entity:'project',nativeId:linked.projectId,navigationURL:route.navigationURL,liveHandle:null},
+          evidence:evidence('current-project-route','native-sidebar-project','route-linked-member')});
+        claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:linked.projectId,upstreamRevision:null,
+          evidence:evidence('members','current-project-route','native-sidebar-project','route-linked-member')});
+      }
       else if(!claims.has(conversationId)) claims.set(conversationId,{conversationId,asserted:'UNKNOWN',projectId:null,reason:'membership-not-observed',evidence:evidence(regionKind)});
     }
 

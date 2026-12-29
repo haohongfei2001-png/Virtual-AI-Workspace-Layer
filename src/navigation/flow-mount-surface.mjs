@@ -319,9 +319,10 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
    if(role!=='sidebar')return null;const m=lookup(handle),s=m.roles[1],p=m.inspection.sidebarPlacement;
    // Reinsert only our own empty slot at the newly proved anchor. Never move
    // native siblings or retain the old iframe/document grant through a move.
-   if(!s.retired||!p||!p.parent.isConnected||!p.scrollPort.contains(p.parent)||p.before!==p.project||p.before.parentElement!==p.parent||p.recent.parentElement!==p.parent||!m.style.isConnected||m.style.textContent!==m.css)return null;
+   if(!s.retired||!p||!p.parent.isConnected||!p.scrollPort.contains(p.parent)||p.before!==(p.leading??p.project)||p.before.parentElement!==p.parent||p.recent.parentElement!==p.parent||!m.style.isConnected||m.style.textContent!==m.css)return null;
    const children=[...p.parent.children].filter(n=>n!==s.node);
-   if(children.length!==2||children[0]!==p.project||children[1]!==p.recent)return null;
+   const expected=p.leading?[p.leading,p.project,p.recent]:[p.project,p.recent];
+   if(children.length!==expected.length||expected.some((node,i)=>children[i]!==node))return null;
    const frame=doc.createElement('iframe');frame.src=s.url;frame.title=s.frame.title;frame.style.cssText=s.frame.style.cssText;
    p.parent.insertBefore(s.node,p.before);s.button.after(frame);s.frame=frame;s.retired=false;bindSidebar(m);return {role,frame};
   },

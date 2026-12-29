@@ -48,6 +48,14 @@ try{
    const panel=document.querySelector('#project-panel'),wrapper=document.createElement('div');
    wrapper.id='fixture-shell';wrapper.style.cssText='display:flex;flex-direction:column';
    panel.replaceWith(wrapper);wrapper.append(panel);
+   // Native pane layout. The title tools and tabs have independent row
+   // wrappers; neither should be flattened to place the member list.
+   const heading=document.querySelector('h1'),row=document.createElement('div');
+   row.style.display='flex';heading.replaceWith(row);row.append(heading);
+   document.querySelector('#tabs-branch').style.cssText='display:flex;flex-wrap:wrap';
+   const label=document.createElement('div');
+   label.style.cssText='position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden';
+   document.querySelector('#composer-body').append(label);
    window.originalEditor=document.querySelector('#draft');
    window.originalShell=wrapper.style.cssText;
    window.originalModel=document.querySelector('#model');

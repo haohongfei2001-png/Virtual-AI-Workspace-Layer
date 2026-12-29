@@ -18,7 +18,7 @@ export function createHostWorkerRuntime({chrome,indexedDB,origin='https://chatgp
  const baseSurfaceProfile=selectHostSurfaceProfile(surfaceProfile),selectedSurfaceProfile=browserLocal?{...baseSurfaceProfile,currentBody:null,visibleNavigationOnly:true}:baseSurfaceProfile;
  const conversationRequestContext=scopeProfile.conversationRequestContext??null;
  if(Object.hasOwn(sessionProfile,'conversationRequestContext')&&(sessionProfile.conversationRequestContext??null)!==conversationRequestContext)throw Error('host-conversation-profile-mismatch');
- const policy=createURLPolicy({origin,profile:{projectId:({container})=>/^g-p-[0-9a-f]{32}$/.test(container)?container:null}});
+ const policy=createURLPolicy({origin,nativeProjectGrammar:browserLocal&&selectedSurfaceProfile.nativePaneFlow==='pane-v1'?'pane-v1':'canonical'});
  if(!chrome?.runtime?.id||typeof chrome.runtime.getContexts!=='function'||typeof chrome.webNavigation?.getFrame!=='function')throw Error('host-browser-unavailable');
  // Only the packaged, immutable URL grammar is memoized. A hit carries no
  // document, scope, grant, epoch or expiry; every caller retains its live fence.

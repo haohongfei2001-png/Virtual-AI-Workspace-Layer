@@ -447,7 +447,19 @@ if(!p){
   const original=[inspection.header,inspection.reading,inspection.composer,inspection.readingViewport??null];
   return nodes.every((node,i)=>node===original[i]&&(!node||node.isConnected&&node.ownerDocument===document))&&sameHomeNodes(inspection,nodes[0],nodes[1],nodes[2])&&(!nativeLayout.readingViewport||viewportTopologyOK(nodes[3],null,nodes[0],nodes[1],nodes[2]));
  }
- const homeSurface=(header,reading,composer)=>homeLayout?inspectNativeHomeSurface({document,hitRoot:one(nativeLayout.returnHitRoot),header,reading,composer,isOwnedSurface}):{readingRect:rect(reading),proofNodes:[]};
+ const homeSurface=(header,reading,composer)=>{
+  if(!homeLayout)return {readingRect:rect(reading),proofNodes:[]};
+  const hitRoot=one(nativeLayout.returnHitRoot);
+  if(profile.nativePaneFlow==='pane-v1'&&hitRoot?.matches('[data-app-shell-main-pane]')&&!reading.matches('.home-composer-anchor')){
+   // The new grid starts behind a fixed header. Keep the composer and
+   // suggestions where the site put them, using only the welcome track.
+   const seam=nestedHomeFlowSeam({document,reading,composer,isOwnedSurface,nativePaneFlow:profile.nativePaneFlow});
+   if(!seam)return {readingRect:null,proofNodes:[]};
+   const r=rect(reading),top=Math.max(r.y,header.getBoundingClientRect().bottom);
+   return {readingRect:{...r,y:top,height:r.y+r.height-top},proofNodes:[seam.root,seam.composerMember]};
+  }
+  return inspectNativeHomeSurface({document,hitRoot,header,reading,composer,isOwnedSurface});
+ };
  const homeReadingRect=(header,reading,composer)=>homeSurface(header,reading,composer).readingRect;
  const sameHomeNodes=(inspection,header,reading,composer)=>{
   if(!homeLayout)return true;
@@ -481,8 +493,8 @@ if(!p){
    // grid allocation is owned by this profile; unknown nested bands are not.
    const band=value.composer?.parentElement,corridor=value.reading?.parentElement;
    if(homeLayout&&seam.homeComposerBand==='direct-grid-under-native-contents-v1'&&band?.parentElement===corridor&&band.tagName==='DIV'&&document.defaultView.getComputedStyle(corridor).display==='contents'&&document.defaultView.getComputedStyle(band).display==='grid')shells.add(band);
-   const nested=homeLayout&&seam.homeComposerContainer==='nested-native-contents-v1'?nestedHomeFlowSeam({document,reading:value.reading,composer:value.composer,isOwnedSurface}):null;
-   if(nested){roots.add(nested.root);shells.add(nested.band);}
+   const nested=homeLayout&&seam.homeComposerContainer==='nested-native-contents-v1'?nestedHomeFlowSeam({document,reading:value.reading,composer:value.composer,isOwnedSurface,nativePaneFlow:profile.nativePaneFlow}):null;
+   if(nested){roots.add(nested.root);if(nested.band)shells.add(nested.band);}
    value.flowSeam=Object.freeze({version:seam.version,roots:Object.freeze([...roots]),shells:Object.freeze([...shells]),...(nested?{composerMember:nested.composerMember,externalSeam:nested.externalSeam}:{})});
   }else{
    // The package's legacy reconstruction contract has direct MAIN children;
@@ -514,7 +526,7 @@ if(!p){
    value.sidebarPlacement=placement;value.sidebarRect=placement.rect;value.historyMaskRoots=[];value.preserveNativeSidebar=!placement.rect;
    if(value.roles)value.roles.sidebar={available:!!placement.rect,reason:placement.rect?null:'composition-clipped'};
   }
-  const proof=[value.history,value.sidebarPlacement?.parent,value.sidebarPlacement?.before,value.sidebarPlacement?.recent,value.sidebarPlacement?.scrollPort,value.sidebarRect?.x,value.sidebarRect?.y,value.sidebarRect?.width,value.sidebarRect?.height,value.preserveNativeSidebar,...(value.historyMaskRoots??[])];
+  const proof=[value.history,value.sidebarPlacement?.parent,value.sidebarPlacement?.before,value.sidebarPlacement?.project,value.sidebarPlacement?.recent,value.sidebarPlacement?.scrollPort,value.sidebarRect?.x,value.sidebarRect?.y,value.sidebarRect?.width,value.sidebarRect?.height,value.preserveNativeSidebar,...(value.historyMaskRoots??[])];
   if(proof.length!==sidebarProof.length||proof.some((v,i)=>v!==sidebarProof[i])){sidebarProof=proof;sidebarRevision++;}
   return Object.assign(value,{sidebarRevision});
  }

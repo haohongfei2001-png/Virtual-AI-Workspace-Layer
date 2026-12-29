@@ -37,6 +37,10 @@ try{
  const jobs=[
   ['scroll-contract',['--test','tests/host/continuity-renewal.test.mjs']],
   ['membership',['tests/host/membership-renewal-browser.mjs']],
+  ['url-contract',['--test','tests/host/membership-renewal-url.test.mjs']],
+  ['pane-sidebar',['tests/host/pane-sidebar-browser.mjs']],
+  ['pane-home',['tests/host/pane-home-flow-browser.mjs']],
+  ['pane-chat',['tests/host/pane-chat-browser.mjs']],
   ['continuity',['tests/host/continuity-renewal-browser.mjs']],
   ['candidate',['tests/host/project-panel-slot-mv3.mjs']],
   ...quick?[]:[
@@ -54,7 +58,7 @@ try{
   writeFileSync(log,(child.stdout??'')+'\n'+(child.stderr??'')+(child.error?.message??''));
   const row={name,elapsedMs:Date.now()-start,exit:child.status,log,passed:child.status===0};
   try{
-   if(name!=='scroll-contract'){
+   if(!['scroll-contract','url-contract'].includes(name)){
     const summary=JSON.parse(child.stdout.trim().split('\n').at(-1));
     if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
     else if(name==='continuity')assert(summary.nativeFocusPreserved&&summary.reloadScroll>0);

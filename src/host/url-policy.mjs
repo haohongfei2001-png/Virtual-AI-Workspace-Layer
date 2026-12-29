@@ -2,10 +2,17 @@
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const token=value=>typeof value==='string'&&value.length>0&&value.length<=128&&/^[A-Za-z0-9_-]+$/.test(value)&&!['__proto__','constructor','prototype'].includes(value);
 const unsupported=(reason,navigationURL=null)=>({kind:'unsupported',navigationURL,reason});
-export function createURLPolicy({origin='https://chatgpt.com',profile={}}={}){
+// The native pane may append a display slug to the project *page*. The
+// canonical ID is still exactly 32 lowercase hex digits after g-p-. Do not
+// strip anything from conversation IDs, container hints or navigation URLs.
+const packagedProjectId=(grammar,container)=>{
+ if(grammar==='pane-v1')return /^(g-p-[0-9a-f]{32})(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?$/.exec(container)?.[1]??null;
+ return grammar==='canonical'&&/^g-p-[0-9a-f]{32}$/.test(container)?container:null;
+};
+export function createURLPolicy({origin='https://chatgpt.com',profile={},nativeProjectGrammar=null}={}){
  const base=new URL(origin),local=['localhost','127.0.0.1','[::1]'].includes(base.hostname);
  if(base.origin!==origin||base.username||base.password||base.pathname!=='/'||base.search||base.hash||!(base.protocol==='https:'&&!base.port||local&&base.protocol==='http:'))throw Error('invalid-host-origin');
- const conversationId=profile.conversationId??(segment=>uuid.test(segment)?segment:null),projectId=profile.projectId??(()=>null),queries=profile.query??{},indexPath=profile.projectsIndexPath??'/projects';
+ const conversationId=profile.conversationId??(segment=>uuid.test(segment)?segment:null),projectId=profile.projectId??(({container})=>packagedProjectId(nativeProjectGrammar,container)),queries=profile.query??{},indexPath=profile.projectsIndexPath??'/projects';
  if(typeof conversationId!=='function'||typeof projectId!=='function'||!queries||typeof queries!=='object'||Array.isArray(queries))throw Error('invalid-url-profile');
  const queryRules=new Map();for(const [key,rule]of Object.entries(queries)){
   if(!key||!rule||!['temporary','identity','display'].includes(rule.semantic)||!Array.isArray(rule.values)||!rule.values.length||rule.values.some(v=>typeof v!=='string'))throw Error('invalid-url-query-profile');
@@ -38,6 +45,7 @@ export function createURLPolicy({origin='https://chatgpt.com',profile={}}={}){
   const ordinary=s.length===2&&s[0]==='c',container=s.length===4&&s[0]==='g'&&token(s[1])&&s[2]==='c';
   if(ordinary||container){let id;try{id=conversationId(s.at(-1));}catch{return unsupported('conflicting-conversation-grammar',navigationURL);}if(!token(id))return unsupported('unknown-conversation-grammar',navigationURL);return result({kind:'conversation',conversationId:id,containerHint:container?s[1]:null,navigationURL});}
   if(s.length===3&&s[0]==='g'&&token(s[1])&&s[2]==='project'){
+   if(nativeProjectGrammar==='pane-v1'&&!profile.projectId&&url.pathname.split('/')[2]!==s[1])return unsupported('ambiguous-native-path');
    let id;try{id=projectId(Object.freeze({container:s[1],segments:Object.freeze([...s])}));}catch{return unsupported('conflicting-project-grammar',navigationURL);}
    if(id===null||id===undefined)return result({kind:'project-candidate',containerHint:s[1],navigationURL});
    if(!token(id))return unsupported('invalid-project-grammar-result',navigationURL);

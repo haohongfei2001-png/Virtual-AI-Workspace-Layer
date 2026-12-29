@@ -67,7 +67,11 @@ function workspacePaint({document,hitRoot,reading,chain,main,composer,readingRec
    };
    if(node.nodeType===1){
     const s=style(node);
-    if(node.shadowRoot||node.localName.includes('-')||['transform','translate','rotate','scale','filter','backdropFilter','offsetPath','maskImage'].some(k=>s[k]!=='none')||s.clipPath!=='none'&&!provenClipNodes.has(node)||s.zoom!=='1')return null;
+    // A native accessibility announcer can be clipped to zero inside the
+    // composer. Still walk the entire subtree and check its unclipped boxes.
+    const clippedLabel=s.clipPath==='inset(50%)'&&composer.contains(node)&&node.tagName==='DIV'&&
+     s.position==='absolute'&&s.overflow==='hidden'&&s.width==='1px'&&s.height==='1px';
+    if(node.shadowRoot||node.localName.includes('-')||['transform','translate','rotate','scale','filter','backdropFilter','offsetPath','maskImage'].some(k=>s[k]!=='none')||s.clipPath!=='none'&&!provenClipNodes.has(node)&&!clippedLabel||s.zoom!=='1')return null;
     const decoration=node.tagName==='DIV'&&composer.querySelectorAll('[data-composer-body]').length===1&&composer.querySelector('[data-composer-body]')===node;
     if(s.boxShadow!=='none'&&!decoration||s.textShadow!=='none')return null;
     if(!['none','hidden'].includes(s.outlineStyle)&&s.outlineWidth!=='0px'){

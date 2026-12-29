@@ -17,13 +17,14 @@ import {createProjectWrapperDiagnosticSlot} from './project-wrapper-diagnostic.m
 
 /** Isolated content composition. The entry must restrict supported hosts; this
  * module never exposes its runtime bridge or authority on the page window. */
-export function createHostContentSession({document:doc,runtime,origin=doc?.location?.origin,adapterFactory=createChatGPTAdapter,prepareDocument=null,identityReader=null,contextRecovery=false,localReconnect=false,automaticDormancy=false,mainMountDiagnostic=false,projectWrapperDiagnostic=false,surfaceFactory=createFlowMountSurface,controllerFactory=createSurfaceController,plansFactory=createFrameNativePlans,now=Date.now,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout,makeId=()=>crypto.randomUUID()}={}){
+export function createHostContentSession({document:doc,runtime,origin=doc?.location?.origin,adapterFactory=createChatGPTAdapter,prepareDocument=null,identityReader=null,contextRecovery=false,localReconnect=false,nativePaneFlow=null,automaticDormancy=false,mainMountDiagnostic=false,projectWrapperDiagnostic=false,surfaceFactory=createFlowMountSurface,controllerFactory=createSurfaceController,plansFactory=createFrameNativePlans,now=Date.now,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout,makeId=()=>crypto.randomUUID()}={}){
  if(prepareDocument!==null&&typeof prepareDocument!=='function')throw Error('invalid-document-readiness');
  if(typeof localReconnect!=='boolean')throw Error('invalid-local-reconnect');
  if(typeof automaticDormancy!=='boolean')throw Error('invalid-automatic-dormancy');
  if(typeof mainMountDiagnostic!=='boolean')throw Error('invalid-mount-diagnostic');
  if(typeof projectWrapperDiagnostic!=='boolean'||projectWrapperDiagnostic&&mainMountDiagnostic)throw Error('invalid-wrapper-diagnostic');
  if(!doc?.defaultView||new URL(origin).origin!==origin||doc.location.origin!==origin||!['http:','https:'].includes(new URL(origin).protocol)||!tokenOK(runtime?.id)||typeof runtime.sendMessage!=='function'||typeof runtime.getURL!=='function'||!runtime.onMessage?.addListener)throw Error('invalid-content-session');
+ const navigationPolicy=createURLPolicy({origin,nativeProjectGrammar:nativePaneFlow==='pane-v1'?'pane-v1':'canonical'});
  const mountDiagnostic=createMainMountDiagnosticSlot({document:doc,enabled:mainMountDiagnostic});
  const wrapperDiagnostic=createProjectWrapperDiagnosticSlot({document:doc,enabled:projectWrapperDiagnostic,now,elapsedNow,schedule,cancel,makeId});
  const isolatedReader=identityReader??createIsolatedSessionReader({origin,now,elapsedNow});if(typeof isolatedReader?.read!=='function')throw Error('invalid-identity-reader');
@@ -454,7 +455,7 @@ export function createHostContentSession({document:doc,runtime,origin=doc?.locat
    startupPhase='adapter';reportStartup(startupPhase);
    let surface;const adapter=s.adapter=adapterFactory({document:doc,onNativeUse:(intent,producer,proof)=>captureNativeUse(s,intent,producer,proof),onIdleHint:()=>requestAutomaticIdle(s),onNativePrepare:producer=>nativePrepare(s,producer),priorityConversationId:()=>recentId(s),onOldSendOperation:(intent,producer)=>{if(!live(s)||!s.ready||!sameProducer(producer,s.binding))return;void send({type:'HOST_OLD_SEND_OPERATION',documentToken:s.binding.documentToken,producerToken:s.binding.producerToken,routeEpoch:s.binding.routeEpoch,...intent}).catch(()=>{});},onFirstSendIntent:(intent,producer)=>{if(!live(s)||!s.ready||!sameProducer(producer,s.binding)||s.url!==origin+'/')return;void send({type:'HOST_FIRST_SEND_INTENT',documentToken:s.binding.documentToken,producerToken:s.binding.producerToken,routeEpoch:s.binding.routeEpoch,...intent}).catch(()=>{});},onSurfaceChange:records=>{if(live(s))surface?.surrenderChanged?.(records);},isOwnedSurface:node=>live(s)&&surface?.isOwnedSurface?.(node)===true,isOwnedMask:node=>live(s)&&surface?.isMasked?.(node)===true,
     isReadingProbeSurface:node=>live(s)&&surface?.isReadingProbeSurface?.(node)===true,
-    withNativeReading:read=>live(s)?s.controller?.withNativeReading?.(read)??null:null,urlPolicy:createURLPolicy({origin,profile:{projectId:({container})=>/^g-p-[0-9a-f]{32}$/.test(container)?container:null}}),now,elapsedNow,authorize:async command=>{if(s.candidates?.authorize(command)!==true&&s.plans?.authorize(command)!==true)return false;const result=await rpc(s,{v:1,type:'HOST_NATIVE_AUTHORIZE',...bindingFields(s.binding),command});return result?.ok===true&&(s.candidates?.authorize(command)===true||s.plans?.authorize(command)===true);},beforeDispatch:plan=>{
+    withNativeReading:read=>live(s)?s.controller?.withNativeReading?.(read)??null:null,urlPolicy:navigationPolicy,now,elapsedNow,authorize:async command=>{if(s.candidates?.authorize(command)!==true&&s.plans?.authorize(command)!==true)return false;const result=await rpc(s,{v:1,type:'HOST_NATIVE_AUTHORIZE',...bindingFields(s.binding),command});return result?.ok===true&&(s.candidates?.authorize(command)===true||s.plans?.authorize(command)===true);},beforeDispatch:plan=>{
      if(plan?.mode==='same-target')return;
      const release=s.controller?.beginNativeDispatch?.();if(typeof release!=='function')throw Error('native-presentation-unavailable');
      try{if(s.plans?.beforeDispatch?.(plan)!==true)s.candidates?.beforeDispatch();return release;}catch(error){release();throw error;}
@@ -487,7 +488,7 @@ export function createHostContentSession({document:doc,runtime,origin=doc?.locat
      // Only fixed-size document identities are staged. Visiting a row cannot
      // prune learned state, consume an upgrade, or install a return migration.
      const prior={learned,upgraded:s.upgraded,migration:s.migration,identity:upgradeIdentity,display:upgradeDisplay,projects:new Set(s.ackProjects)},seen=new Map();
-     const route=createURLPolicy({origin,profile:{projectId:({container})=>/^g-p-[0-9a-f]{32}$/.test(container)?container:null}}).parse(s.url);
+     const route=navigationPolicy.parse(s.url);
      const resolution=route.kind==='project'&&prior.projects.has(route.projectId)?{scopeKey:s.scopeKey,documentId:s.binding.browserDocumentId,url:s.url,projectId:route.projectId,identityMatches:true}:null;
      const preview=resolution&&upgrade.preview(resolution);
      let upgradedHandle=null,pendingHandle=null,committed=false;

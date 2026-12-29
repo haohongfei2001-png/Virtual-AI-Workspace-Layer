@@ -23,18 +23,18 @@ try{
   const {CHATGPT_OBSERVED_PROFILE}=await import('/src/host/chatgpt-observed-profile.mjs');
   const {createURLPolicy}=await import('/src/host/url-policy.mjs');
   const {surfaceBatch}=await import('/src/host/surface-batch.mjs');
-  const urlPolicy=createURLPolicy({origin:location.origin,profile:{projectId:({container})=>container===P?P:null}});
   const binding={documentToken:'doc',producerToken:'actor',routeEpoch:1};
   const start=(profile,isOwnedSurface)=>{
+   const urlPolicy=createURLPolicy({origin:location.origin,nativeProjectGrammar:profile.nativePaneFlow??'canonical'});
    const discovery=createSurfaceDiscovery({document,binding,urlPolicy,profile,isOwnedSurface});
-   const scan=()=>{
-    const payload=discovery.scan();
+   const scan=(cursor=null)=>{
+    const {payload,cursor:next}=discovery.scanPage(cursor);
     const batch=surfaceBatch({...binding,protocol:'vaiwl-host-observation/1',localSeq:1,profileId:profile.id,profileVersion:profile.revision,bodyProofId:null,kind:'surface-delta',payload},
      {scope:{kind:'browser-local',storage:'session',spaceId:'test'},binding,profile,urlPolicy,sourceRevision:1,observedAt:1,validUntil:2});
     const members=batch.membership.map(r=>r.state+'-'+(r.id===C?'C':'B')).sort();
-    return {members,ids:batch.refs.map(r=>r.id),projects:batch.projects.map(r=>r.id),claims:payload.membershipClaims};
+    return {next,candidates:payload.candidates,members,ids:batch.refs.map(r=>r.id),projects:batch.projects.map(r=>r.id),claims:payload.membershipClaims};
    };
-   return {scan,stop:discovery.stop};
+   return {scan,stop:discovery.stop,unresolved:()=>discovery.scanCandidatePage().payload.candidates};
   };
   Object.assign(globalThis,{start,legacy:LEGACY_SURFACE_PROFILE,observed:{...CHATGPT_OBSERVED_PROFILE,visibleNavigationOnly:true},P,C,B});
  },{P,C,B});
@@ -90,6 +90,51 @@ try{
   },{test,body:observedProjectHTML(P,C)});
   const positive=['PROJECT-B','PROJECT-C'],expected=test==='closed-workspace'?positive:[];
   results.push({test,result,expected,ok:result.ordinaryReachable&&JSON.stringify(result.initial)===JSON.stringify(positive)&&JSON.stringify(result.members)===JSON.stringify(expected)});
+ }
+ // The new pane has neither a project link nor the old conversation key.
+ // Synthetic selectors reproduce the observed visible hierarchy only.
+ for(const test of ['pane-member','slug-page','unknown-slug','ordinary-page','collapsed','label-drift','member-drift','offscreen-header','hidden-row','other-container',
+                    'plain-link','foreign-link','duplicate-anchor','wrong-tree','multiple-buttons','old-profile','reopen','later-page']){
+  const result=await page.evaluate(test=>{
+   history.replaceState({},'',test==='ordinary-page'?'/c/'+C:'/g/'+P+(test==='slug-page'?'-my-project-42':test==='unknown-slug'?'-oops--future':'')+'/project');
+   const row=(id,href,title)=>'<div role="listitem" data-sidebar-drop-disabled><div data-sidebar-archive-key data-sidebar-archive-motion><div data-sidebar-active-conversation>'+
+    '<div role="group" data-sidebar-archive-chatgpt-id="'+id+'" data-sidebar-cycle-item data-sidebar-indicator><div><div><div data-thread-title-trigger>'+
+    '<a href="'+href+'" aria-label="'+title+'" data-interactive-row-link data-discover>'+title+'</a></div></div></div></div></div></div></div>';
+   document.body.innerHTML='<nav><div data-sidebar-project-container-id="group"><div data-chatgpt-project-conversation-drop-target>'+
+    '<div><div data-sidebar-project-mode="chatgpt" data-app-action-sidebar-project-id="'+P+'" data-app-action-sidebar-project-label="Physics" data-app-action-sidebar-project-row role="group">'+
+    '<button data-sidebar-row-label aria-expanded="true">Physics</button></div></div>'+
+    '<div id="members" aria-hidden="false" style="display:contents"><div>'+row(C,'/g/'+P+'/c/'+C,'Alpha')+'</div></div></div></div>'+
+    row(B,'/c/'+B,'Beta')+'</nav>';
+   const list=document.querySelector('#members'),a=list.querySelector('a'),button=document.querySelector('button');
+   let forbidden=0,clicks=0;button.onclick=()=>clicks++;
+   const protect=node=>Object.defineProperty(node,'textContent',{get(){forbidden++;throw Error('forbidden metadata');}});
+   protect(button.parentElement);protect(list);
+   if(test==='collapsed'||test==='reopen')button.setAttribute('aria-expanded','false');
+   if(test==='label-drift')button.textContent='Different';
+   if(test==='member-drift')a.setAttribute('aria-label','Different');
+   if(test==='offscreen-header'){button.style.cssText='position:absolute;top:3000px';protect(button);}
+   if(test==='hidden-row'){list.setAttribute('aria-hidden','true');protect(a);}
+   if(test==='other-container')a.href='/g/g-p-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c/'+C;
+   if(test==='plain-link')a.href='/c/'+C;
+   if(test==='foreign-link')a.href='https://foreign.invalid/g/'+P+'/c/'+C;
+   if(test==='duplicate-anchor')a.after(a.cloneNode(true));
+   if(test==='wrong-tree')list.parentElement.after(list);
+   if(test==='multiple-buttons')button.after(button.cloneNode(true));
+   if(test==='later-page')document.querySelector('nav').prepend(document.querySelector('nav').lastElementChild);
+   const profile={...observed,nativePaneFlow:test==='old-profile'?undefined:'pane-v1',controls:'a[href],button',maxCandidates:test==='later-page'?2:256};
+   const d=start(profile),first=d.scan();
+   if(test==='reopen')button.setAttribute('aria-expanded','true');
+   const final=d.scan(test==='later-page'?first.next:null),unresolved=d.unresolved();d.stop();
+   const p=final.candidates.find(x=>x.entity==='project'),c=final.candidates.find(x=>x.target.nativeId===C);
+   return {members:final.members,projects:final.projects,initial:first.members,pair:p?.target.navigationURL===location.href&&p?.nativeTitle==='Physics'&&p.target.liveHandle===null&&c?.target.navigationURL===a.href&&c?.nativeTitle==='Alpha',
+    reachable:!!c,ordinary:first.ids.includes(B),forbidden,clicks,unresolved:unresolved.length};
+  },test);
+  const positive=['pane-member','slug-page','reopen','later-page'].includes(test);
+  const ok=!result.forbidden&&!result.clicks&&!result.unresolved&&(result.ordinary||test==='old-profile')&&
+    result.reachable===!['hidden-row','foreign-link','old-profile'].includes(test)&&
+    (positive?result.pair&&result.members.join()==='PROJECT-C'&&result.projects.join()===P:!result.members.length&&!result.projects.length)&&
+    (test!=='reopen'||!result.initial.length);
+  results.push({test,result,ok});
  }
  for(const test of ['positive','stale','ordinary-only','project-name-collision','transparent','disabled','pending-choice','pending-property','wrong-group','missing-current','observed-refuses-legacy']){
   const result=await page.evaluate(test=>{
