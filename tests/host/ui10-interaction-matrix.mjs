@@ -50,6 +50,24 @@ export async function exerciseUi10Interactions({page,frames,workspace,continuity
  await frames.workspace.getByText('未找到已知记录。可以继续使用原生搜索。',{exact:true}).waitFor({timeout:6000});
  searchProbe.operation='independent-value-assertion';
  const searchState=await frames.workspace.evaluate(inspectUi10Search);assert.equal(searchState.value,'UI10 definitely absent query');assert.equal(searchState.loading,false);
+ if(process.env.FREE_UI10_TYPING_STRESS==='1'){
+  searchProbe.operation='uninterrupted-typing';
+  const input=await frames.workspace.getByRole('searchbox',{name:'已知聊天查找输入',exact:true}).elementHandle();
+  let expected=searchState.value;
+  const retained=()=>input.evaluate((e,q)=>e.isConnected&&document.hasFocus()&&e.getRootNode().activeElement===e&&
+   e.value===q&&e.selectionStart===q.length&&e.selectionEnd===q.length,expected);
+  try{
+   for(let n=1;n<5;n++){
+    const segment=' '+searchState.value;
+    await page.keyboard.type(segment);
+    expected+=segment;
+    assert(await retained(),'Search input, focus or caret changed after segment '+(n+1));
+   }
+   await frames.workspace.getByText('未找到已知记录。可以继续使用原生搜索。',{exact:true}).waitFor({timeout:6000});
+   assert(await retained(),'Search input changed after result commit');
+   r.typingStress={segments:5,characters:expected.length,retained:true};
+  }finally{await input.dispose();}
+ }
  searchProbe.observations.push(await searchSnapshot('success'));searchProbe.operation='complete';
  }catch(error){try{error.ui10SearchDiagnostics=await frames.workspace.evaluate(inspectUi10Search);}catch{}searchProbe.observations.push(await searchSnapshot('failure'));error.ui10SearchProbe=searchProbe;throw error;}await record('search',{geometry:await geometry(frames.workspace.locator('.search'))});await button('关闭已知查找').focus();await button('关闭已知查找').press('Enter');
  await frames.workspace.waitForFunction(()=>{const root=[...document.querySelectorAll('[data-vaiwl-owned]')].find(n=>n.shadowRoot?.querySelector('.workspace'))?.shadowRoot;return root?.activeElement===root?.querySelector('.workspace')&&document.hasFocus();},null,{timeout:6000});r.searchFocusRestored=true;

@@ -27,6 +27,14 @@ node tools/check-product.mjs --output /tmp/vaiwl-candidate-1
 
 提交推送时，现有 CI 在完整流程中追加 `node tools/check-product.mjs --core`，执行本批归属、滚动与候选包回归。完整流程保留原有单元、持久化、生命周期和旅程测试。单独运行一次快速检查不代表完整流程通过。
 
+候选包在项目页用同一个输入框分五段键入 144 个字符，首尾间隔至少 64 秒。逐段检查焦点、光标、原生草稿、框架身份，最后回到原生再进入。此项同时进入 `--core`。新增归属复验覆盖同一聊天在两个项目出现、普通地址排在项目前面、先见成员后见项目、跨批次地址变化。
+
+单独检查合成页面连续键入时，用下面的命令。它保留 16 格的原顺序。仅定位窄窗或宽窗问题时可额外设置 `FREE_UI10_TYPING_BY_WIDTH=1`，此时各宽度使用独立文档，不能证明跨宽度连续使用。
+
+```sh
+FREE_UI10_INTERACTIONS=1 FREE_UI10_TYPING_STRESS=1 node tests/host/ui10-package-matrix-browser.mjs /tmp/vaiwl-input.json MODERN
+```
+
 ## 产品完工标准
 
 | 用户要完成的事 | 验收依据 |

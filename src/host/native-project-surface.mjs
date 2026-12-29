@@ -55,13 +55,17 @@ function workspacePaint({document,hitRoot,reading,chain,main,composer,readingRec
    path.push(n);
   }return out;
  };
+ const bodies=composer.querySelectorAll('[data-composer-body]'),body=bodies.length===1?bodies[0]:null;
  const ancestors=new Set(chain),walker=document.createTreeWalker(walkRoot,5,{acceptNode:node=>node.nodeType===1&&(isOwnedSurface(node)||relocatingComposer&&node===composer)?2:1});let node=walkRoot,count=0,rectangles=0;
   do{
    if(++count>2048)return null;
    const inPanel=node===reading||reading.contains(node),structural=ancestors.has(node);
    const clear=r=>{
     if(!finite(r))return false;
-    if(!inPanel&&!structural)r=visiblePaint(node,r);
+    // Clipping only intersects this rectangle. Walk the containing blocks
+    // whenever the original paint could touch ANY protected target, including
+    // the return control. The subtree, decorations and text still get checked.
+    if(!inPanel&&!structural&&(overlap(r,wideRect)||overlap(r,readingRect)||safeReturn&&overlap(r,safeReturn)))r=visiblePaint(node,r);
     if(!inPanel&&!structural&&overlap(r,wideRect))wideClear=false;
     return (!safeReturn||!overlap(r,safeReturn))&&(inPanel||structural||!overlap(r,readingRect));
    };
@@ -72,7 +76,7 @@ function workspacePaint({document,hitRoot,reading,chain,main,composer,readingRec
     const clippedLabel=s.clipPath==='inset(50%)'&&composer.contains(node)&&node.tagName==='DIV'&&
      s.position==='absolute'&&s.overflow==='hidden'&&s.width==='1px'&&s.height==='1px';
     if(node.shadowRoot||node.localName.includes('-')||['transform','translate','rotate','scale','filter','backdropFilter','offsetPath','maskImage'].some(k=>s[k]!=='none')||s.clipPath!=='none'&&!provenClipNodes.has(node)&&!clippedLabel||s.zoom!=='1')return null;
-    const decoration=node.tagName==='DIV'&&composer.querySelectorAll('[data-composer-body]').length===1&&composer.querySelector('[data-composer-body]')===node;
+    const decoration=node.tagName==='DIV'&&node===body;
     if(s.boxShadow!=='none'&&!decoration||s.textShadow!=='none')return null;
     if(!['none','hidden'].includes(s.outlineStyle)&&s.outlineWidth!=='0px'){
      const n=box(node),outset=Math.max(0,px(s.outlineWidth)+px(s.outlineOffset));
@@ -131,13 +135,10 @@ function chatPanelCurrent(doc,reading,policy){
  return witness;
 }
 
-export function inspectNativeProjectSurface({document,profile,urlPolicy,history,header,slot,button=null,isOwnedMask=()=>false,geometry=true,historyPresentation=null,onFailure=()=>{}}){
+export function inspectNativeProjectSurface({document,profile,urlPolicy,history,header,slot,button=null,isOwnedMask=()=>false,geometry=true,historyPresentation=null,readHistory=null,onFailure=()=>{}}){
  let stage='profile',passed=false,clipShape=null;
  try{
   if(profile.nativeProjectLayout!=='panel-after-composer')return null;
-  stage='history';
-  historyPresentation??=nativeHistoryPresentation({document,source:history?.closest(profile.regions.history),root:history,urlPolicy,isOwnedMask});
-
   const win=document.defaultView,style=node=>win.getComputedStyle(node);
   const visible=node=>{
    if(!node?.isConnected||node.ownerDocument!==document||!node.getClientRects().length)return false;
@@ -158,7 +159,8 @@ export function inspectNativeProjectSurface({document,profile,urlPolicy,history,
   if(!reading||reading.tagName!=='DIV'||reading.hasAttribute('contenteditable')||reading.shadowRoot||reading.hasAttribute('tabindex')&&reading.getAttribute('tabindex')!=='0'||!tabs||tabs.tagName!=='DIV'||tabs.hasAttribute('contenteditable')||tabs.shadowRoot||![null,'0','-1'].includes(tabs.getAttribute('tabindex')))return null;
   stage='composer-title';
   const composer=unique(main,'form[data-chatgpt-composer]'),titleControl=unique(main,'h1 > button'),title=titleControl?.parentElement;
-  if(!composer||!title||!visible(title)||!visible(tabs)||!visible(reading)||reading.querySelector('form,input,textarea,select,[contenteditable]'))return null;
+  // unique() already proved the exact panel and tabs visible above.
+  if(!composer||!title||!visible(title)||reading.querySelector('form,input,textarea,select,[contenteditable]'))return null;
   stage='wrappers';
   let viewport=reading.parentElement;
   for(let depth=0;viewport&&viewport!==main&&!['auto','scroll'].includes(style(viewport).overflowY);depth++){if(depth>=64)return null;viewport=viewport.parentElement;}
@@ -175,6 +177,8 @@ export function inspectNativeProjectSurface({document,profile,urlPolicy,history,
    chain.push(p);if(p===hitRoot)break;
   }
   if(!chain.includes(hitRoot)||!chain.includes(main))return null;
+  stage='history';
+  historyPresentation??=readHistory?.(viewport)??nativeHistoryPresentation({document,source:history?.closest(profile.regions.history),root:history,urlPolicy,isOwnedMask});
   const protectedRegions=[header,title,composer,tabs];
   const regions={history,header,reading,composer,navigationSlot:slot,readingViewport:viewport,protectedRegions,historyMaskRoots:historyPresentation?.maskRoots??[],preserveNativeSidebar:!sidebarPresentationFits(historyPresentation?.rect),returnHitRoot:hitRoot,proofNodes:[header,reading,composer,title,tabs,...chain]};
   // Controller continuity may compare identities while a native modal blocks

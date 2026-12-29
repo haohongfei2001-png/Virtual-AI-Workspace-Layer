@@ -19,6 +19,8 @@
 
 保留 [PR #16 的历史起点](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/16#issuecomment-6564935439)供对照。该次验收在安装前中断，不能判定个人日用通过。旧版已复现的项目页失败与尚缺的无项目证据、恢复、真机连续操作分别跟踪。
 
+对照同一聊天的普通地址和项目地址交换顺序后再测一次。新项目只有展开按钮时先保持未知，手动进入原生项目后回首页，检查重新出现的可见成员。在项目和聊天页分别保留未发送草稿一分钟再返回。实际账户与本地模拟分开登记。
+
 ## 后续范围
 
 保留未通过的原验收项及分档。Free 完成后核对[统一候选](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/24)和 [Pro 候选](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/25)与当前 Free 的差异，接续 PR-01–07。模型输入、人工优先、费用与真实中文质量分别验证。全账户历史完整审计和逐消息作者审计不再作为默认前提。

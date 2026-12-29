@@ -60,7 +60,16 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   }
   let settingsOpen=false,settingsFocus=null,withdrawnSettings=null,timePolicyNotice=null,timePolicyNoticeTimer=null,lastTimePolicyNotice=null;
   let index=null,sidebarDirty=true,sidebarKey=null,frameProjection=null,frameRowPaging=null,frameWindowsSuspended=false,projectionRequest=0,horizonPending=null,horizonError=null,compactPending=null,compactError=null,workingSetPending=null,workingSetError=null,snippetLocatePending=null,resumeLayout=null,frameSearchPaint=null;
-  const searchContext=value=>{const {search,...context}=value;return JSON.stringify(context);};
+  // Member facts can change while typing. These rows and inventory are off
+  // screen in search, but every fresh DTO still replaces their backing data.
+  // Keep scope, route, selection, policy, grants and unknown fields in the key.
+  const searchContext=value=>{
+    const {search,groups,entries,inventory,revision,workspaceRevision,evidenceRevision,viewRevision,...context}=value;
+    return JSON.stringify(context);
+  };
+  function bindFrameGroups(dto){
+    groups=frameGroups(dto).map(g=>({...g,current:g.lists.current.items,old:g.lists.old.items,unknown:g.lists.unknown.items}));index=null;
+  }
   // Keep the original event target alive until its click, drop, or composition
   // completes. Coalesce updates instead of extending a debounce on each change.
   const pointers=new Set(),keys=new Set(),win=doc.defaultView??globalThis;
@@ -492,13 +501,13 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     // Presentation descriptors share the existing resume cap, never retained rows.
     while(view.capacities.size>256)view.capacities.delete(view.capacities.keys().next().value);
   }
-  function requestFrame(partial={},safeCurrentEntry=false,resetScroll=false){
+  function requestFrame(partial={},safeCurrentEntry=false,resetScroll=false,trigger=null){
     if(!frameProjection||typeof onProjectionRequest!=='function')return;
     const scope=frameProjection.scope,run=++projectionRequest;
     const rowWindows=visibleWindows(partial);
     const query={role:surface.role,segment:view.segment,offset:frameProjection.groups.offset,limit:frameProjection.groups.limit,...(rowWindows.length?{rowWindows}:{}),...partial};
     const requestContext={scope,run,session:JSON.stringify(frameProjection.viewSession),segment:frameProjection.segment,query,resetScroll};
-    try{Promise.resolve(onProjectionRequest(query)).then(dto=>{if(dto&&run===projectionRequest&&!stopped&&frameProjection?.scope===scope&&dto.scope===scope){applyFrameProjection(dto,safeCurrentEntry?{scope,run}:null,requestContext);if(Object.hasOwn(partial,'segment'))calibrationEntry();}}).catch(()=>{});}catch{}
+    try{Promise.resolve(onProjectionRequest(query,trigger)).then(dto=>{if(dto&&run===projectionRequest&&!stopped&&frameProjection?.scope===scope&&dto.scope===scope){applyFrameProjection(dto,safeCurrentEntry?{scope,run}:null,requestContext);if(Object.hasOwn(partial,'segment'))calibrationEntry();}}).catch(()=>{});}catch{}
   }
   async function requestCompactRows(){
     if(stopped||compactPending||!frameProjection||surface.role!=='workspace'||typeof onCompactRowsRequest!=='function')return;
@@ -511,7 +520,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const H=value==='auto'?'auto':Number(value);if(!frameProjection||surface.role!=='workspace'||typeof onHorizonRequest!=='function'||horizonPending||H!=='auto'&&![7,14,30,60,90].includes(H))return;
     const attempt={scope:frameProjection.scope};horizonPending=attempt;horizonError=null;
     const args={H,segment:view.segment,anchorRefId:current()?.ref?.id??null};requestRender();
-    try{const result=await onHorizonRequest(args);if(horizonPending!==attempt||stopped||frameProjection?.scope!==attempt.scope)return;if(result?.ok!==true)throw Error('horizon-unavailable');}
+    try{const result=await onHorizonRequest(args);if(horizonPending!==attempt||stopped||frameProjection?.scope!==attempt.scope)return;if(result?.reason==='horizon-refresh-unavailable'){horizonError='时间范围已保存，当前页面尚未确认更新。';return;}if(result?.ok!==true)throw Error('horizon-unavailable');}
     catch{if(horizonPending===attempt&&!stopped&&frameProjection?.scope===attempt.scope)horizonError='时间范围更新失败，请重试。';}
     finally{if(horizonPending===attempt){horizonPending=null;if(!stopped&&frameProjection?.scope===attempt.scope)requestRender();}}
   }
@@ -533,7 +542,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     },previous?'上一页':'显示更多','more');if(waiting)control.setAttribute('aria-disabled','true');parent.append(control);};
     if(found.hasMore)add(false);if(found.offset>0)add(true);
   }
-  function requestFrameSearch(offset=0){frameSearchOffset=offset;frameSearchWaiting=true;requestFrame({search:{query:searchQuery,projectId:searchTheme,offset,limit:24}});}
+  function requestFrameSearch(offset=0,trigger=null){frameSearchOffset=offset;frameSearchWaiting=true;requestFrame({search:{query:searchQuery,projectId:searchTheme,offset,limit:24}},false,false,trigger);}
   function closeFrameSearch(){searchQuery=null;searchTheme=null;frameSearchWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
   function requestFrameWorkingSet(offset=0){frameWorkingSetOffset=offset;frameWorkingSetWaiting=true;requestFrame({workingSet:{offset,limit:24}});}
   function closeFrameWorkingSet(){view.worksetOpen=false;frameWorkingSetWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
@@ -755,11 +764,13 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(timePolicyNotice&&Date.now()<timePolicyNotice.expires&&view.mode==='workspace'){const notice=timePolicyNotice,section=node(doc,'div',{class:'toolbar',role:'status','aria-label':'自动时间范围调整'});section.append(node(doc,'span',{},notice.error?'撤销结果未确认，可在设置中手动选择范围。':'已根据已核验项目调整时间范围。'));if(!notice.error){const undo=button('撤销自动时间范围调整',()=>void undoTimePolicy(notice),'撤销');undo.disabled=notice.busy;undo.dataset.focusKey='undo-time-policy';section.append(undo);}page.append(section);}
     if(frameProjection&&workingSetError)page.append(node(doc,'p',{role:'alert'},workingSetError));
     if(frameProjection&&searchQuery!==null){
-      const section=node(doc,'section',{class:'search'}),top=node(doc,'div',{class:'search-top'}),theme=groups.find(g=>g.id===searchTheme);
-      top.append(node(doc,'strong',{title:theme?.name??'查找已知项目与聊天'},theme?.name??'查找已知项目与聊天'),graphic(button(free()?'关闭已知查找':'关闭派生查找',closeFrameSearch),'close'));section.append(top);
+      const section=node(doc,'section',{class:'search'}),top=node(doc,'div',{class:'search-top'}),title=node(doc,'strong');
+      top.append(title,graphic(button(free()?'关闭已知查找':'关闭派生查找',closeFrameSearch),'close'));section.append(top);
       const input=node(doc,'input',{'aria-label':'已知聊天查找输入',placeholder:'输入项目、聊天名称或已保存片段','data-focus-key':'search-input',type:'search',maxlength:'200'});input.value=searchQuery;
       const results=node(doc,'div',{class:'search-results'});
-      const display=()=>{results.replaceChildren();const found=frameProjection.search;
+      const display=()=>{
+        title.textContent=title.title=groups.find(g=>g.id===searchTheme)?.name??'查找已知项目与聊天';
+        results.replaceChildren();const found=frameProjection.search;
         if(frameSearchWaiting||!found||found.query!==searchQuery||found.projectId!==searchTheme||found.offset!==frameSearchOffset){results.append(node(doc,'p',{role:'status'},'正在查找已知记录…'));if(found?.query===searchQuery&&found.projectId===searchTheme)frameListPager(results,'search',found,true);return;}
         for(const ref of found.items){
           if(ref.kind==='project'){results.append(projectSearchRow(ref));continue;}
@@ -785,7 +796,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
         if(stopped||roots?.workspace?.scroller!==page||view.mode!=='workspace'||searchQuery===null)return;
         const query=input.value.slice(0,200);if(input.value!==query)input.value=query;
         if(query===searchQuery&&frameSearchOffset===0)return;
-        advanceNavigationIntent();searchQuery=query;requestFrameSearch();display();
+        advanceNavigationIntent();searchQuery=query;requestFrameSearch(0,'search-edit');display();
       };
       input.oncompositionstart=()=>{inputComposing=true;};
       input.oncompositionend=()=>{inputComposing=false;commitSearch();};
@@ -885,15 +896,15 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(snapshot?.scope===dto.scope&&dto.workingSet&&(!view.worksetOpen||searchQuery!==null||dto.workingSet.offset!==frameWorkingSetOffset))return;
     if(snapshot?.scope===dto.scope&&dto.search&&(searchQuery===null||dto.search.query!==searchQuery||dto.search.projectId!==searchTheme||dto.search.offset!==frameSearchOffset))return;
     if(snapshot?.scope===dto.scope&&(interacting()||updateTimer!==null)){pendingUpdate=[dto,null,null,null,'frame',currentEntry,requestContext,projectionRequest];return;}
-    // A result-only reply must not detach the typing target or round-trip its
-    // focus through the browser. Every non-search DTO field must still match;
-    // scope, policy, presentation and navigation changes use the full path.
+    // Refresh all search rows and the project label without detaching the
+    // typing target. Scope, policy, presentation and route changes still use
+    // the full path. Projection validation and stale-query checks run first.
     const searchPaint=frameSearchPaint;
     if(dto.search&&!currentEntry&&!requestContext?.resetScroll&&surface.role==='workspace'&&view?.mode==='workspace'&&
        searchPaint&&searchPaint.page===roots?.workspace?.scroller&&searchPaint.input.isConnected&&searchPaint.input.value===searchQuery&&
        searchPaint.context===searchContext(dto)){
       const focused=focusState();
-      frameProjection=structuredClone(dto);projectionRequest++;frameSearchWaiting=false;searchPaint.display();
+      frameProjection=structuredClone(dto);bindFrameGroups(frameProjection);projectionRequest++;frameSearchWaiting=false;searchPaint.display();
       // Result controls are replaced even though the typing target survives.
       // Reuse scoped restoration for paging/snippets without refocusing input.
       if(focused&&focused.key!=='search-input')restoreOwnedFocus(focused);
@@ -930,7 +941,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(copy.search||copy.workingSet)frameWindowsSuspended=true;
     else if(requestContext&&requestContext.scope===copy.scope&&requestContext.session===JSON.stringify(copy.viewSession)&&query.segment===copy.segment&&!query.search&&!query.workingSet)frameWindowsSuspended=false;
     rememberWindowPages(copy);
-    groups=frameGroups(copy).map(g=>({...g,current:g.lists.current.items,old:g.lists.old.items,unknown:g.lists.unknown.items}));index=null;
+    bindFrameGroups(copy);
     layout();render();layout();
     // Report the committed owned DOM, including a deferred interaction update.
     // No title, ID, URL or private text is included in the numeric receipt.

@@ -32,9 +32,10 @@ const testHashes=async()=>Object.fromEntries(await Promise.all(testFiles.map(asy
 const report={...ui10PreparationReport(),kind:'PACKAGED_MV3_UI10_LAYOUT_SUBCONTRACT_CANDIDATE',status:'NOT_RUN',profiles:[],testHashesBefore:await testHashes()};
 
 const visualCaptures=[];
-async function runProfile(profile,titleMode='all'){
+async function runProfile(profile,titleMode='all',width=null){
  const result={profile,titleMode,status:'NOT_RUN',steps:[],errors:[],viewports:[],fullV27Acceptance:'NOT_ESTABLISHED',physicalKeyboard:'NOT_RUN',physicalIME:'NOT_RUN',queryProbe:runInteractions?{kind:'PASSIVE_QUERY_DIAGNOSTIC_NOT_ACCEPTANCE',limit:256,transport:[],transportSequence:0,transportDropped:0,inputEvents:[],inputEventsSequence:0,inputEventsDropped:0}:null};
  report.profiles.push(result);
+ if(width!==null)result.independentWidth=width;
  const probedFrames=new WeakSet();
  let server,context,page,built,info,manifestHash,guard,id,browserHandle;
  try{
@@ -90,7 +91,7 @@ async function runProfile(profile,titleMode='all'){
   await workspace(true);
   let longTitleCreated=profile!=='LEGACY'&&titleMode==='long-Chinese';
   if(longTitleCreated)await page.waitForFunction(title=>document.querySelector('main h1')?.textContent===title,UI10_LONG_CHINESE,{timeout:15000});
-  for(const {phase,cell} of ui10Sequence(profile).filter(s=>titleMode==='all'||s.cell.title===titleMode)){
+  for(const {phase,cell} of ui10Sequence(profile).filter(s=>(titleMode==='all'||s.cell.title===titleMode)&&(width===null||s.cell.viewport.width===width))){
    if(cell.title==='long-Chinese'&&!longTitleCreated){
     // Existing native fixture API via its own user controls, never frame DOM injection.
     const native=page.getByRole('button',{name:'返回原生阅读',exact:true});if(await native.isVisible())await native.click();
@@ -133,7 +134,17 @@ async function runProfile(profile,titleMode='all'){
   if(result.status==='FAIL')for(const cell of report.cells)if(cell.profile===profile&&(titleMode==='all'||cell.title===titleMode)&&cell.nativeEvidence==='PASS_LAYOUT_SUBCONTRACT_ONLY')cell.nativeEvidence='OBSERVED_LAYOUT_NOT_ACCEPTED_PROFILE_FAILED';
  }
 }
-for(const profile of profiles){if(profile==='LEGACY')await runProfile(profile);else for(const title of ['ordinary','long-Chinese'])await runProfile(profile,title);}
+// The loopback MODERN context has one non-renewable 60 s observation.
+// Optional independent-width runs diagnose input without treating them as
+// same-document continuity. Keep the ordinary and unsplit stress runs intact.
+const independent=process.env.FREE_UI10_TYPING_BY_WIDTH==='1';
+if(independent){
+ assert(runInteractions&&process.env.FREE_UI10_TYPING_STRESS==='1'&&profiles.length===1&&profiles[0]==='MODERN');
+ report.continuityScope='INDEPENDENT_WIDTHS_NOT_SAME_DOCUMENT';
+ for(const title of ['ordinary','long-Chinese'])for(const width of [1440,420])await runProfile(profiles[0],title,width);
+}else{
+ for(const profile of profiles){if(profile==='LEGACY')await runProfile(profile);else for(const title of ['ordinary','long-Chinese'])await runProfile(profile,title);}
+}
 try{report.testHashesAfter=await testHashes();report.testSourcesStable=JSON.stringify(report.testHashesBefore)===JSON.stringify(report.testHashesAfter);}catch(error){report.testSourcesStable=false;report.testHashError=error.stack;process.exitCode=1;}
 report.status=report.profiles.every(p=>p.status==='PASS_LAYOUT_SUBCONTRACT_ONLY')&&report.testSourcesStable?'PASS_LAYOUT_SUBCONTRACT_ONLY':'FAIL';
 if(report.status==='FAIL')process.exitCode=1;

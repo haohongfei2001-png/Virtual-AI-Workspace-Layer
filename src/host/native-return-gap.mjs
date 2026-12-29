@@ -201,21 +201,49 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
     const after=win.getComputedStyle(n,'::after').content;
     return after==='none'||after==='normal';
    };
-   let detailedThrough=null;
+   // A native Range boundary in a long sibling list can itself cost a walk.
+   // Combine up to eight groups of short tokens for exclusion only. A wider
+   // box touching the band, an uncertain measurement or generated paint
+   // falls back to the original 128-leaf proof. Keep every clock and pseudo
+   // check inside the transaction; no successful batch outlives this call.
+   const outsideBand=(first,last)=>{
+    range.setStartBefore(first);range.setEndAfter(last);
+    const {x,y,width,height}=range.getBoundingClientRect();
+    return Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(width)&&Number.isFinite(height)&&width>=0&&height>=0&&(y>=r.y+r.height||y+height<=r.y);
+   };
+   let detailedThrough=null,combineGroups=true;
    const skipTextLeaves=first=>{
     let last=first,count=1;
     while(count<128&&simpleLeaf(last.nextSibling)){last=last.nextSibling;count++;}
     detailedThrough=last;
     if(count<4)return false;
-    range.setStartBefore(first);range.setEndAfter(last);
-    const {x,y,width,height}=range.getBoundingClientRect();
-    if(![x,y,width,height].every(Number.isFinite)||width<0||height<0||!(y>=r.y+r.height||y+height<=r.y))return false;
+    let end=last;
+    if(combineGroups&&count===128){
+     while(count<1024){
+      if(count%128===0&&!withinBudget())return false;
+      const next=end.nextSibling;
+      if(!simpleLeaf(next)||next.firstChild.length>16)break;
+      end=next;count++;
+     }
+    }
+    if(!outsideBand(first,end)){
+     combineGroups=false;
+     if(end===last||!withinBudget()||!outsideBand(first,last))return false;
+     end=last;
+    }
+    let firstGroupClear=false;
     for(let leaf=first;;leaf=leaf.nextSibling){
-     if(!withinBudget()||!noGeneratedPaint(leaf))return false;
-     if(leaf===last)break;
+     if(!withinBudget())return false;
+     if(!noGeneratedPaint(leaf)){
+      combineGroups=false;
+      if(!firstGroupClear)return false;
+      end=last;break;
+     }
+     if(leaf===last)firstGroupClear=true;
+     if(leaf===end)break;
     }
     detailedThrough=null;
-    walker.currentNode=last;
+    walker.currentNode=end;
     return true;
    };
    do{

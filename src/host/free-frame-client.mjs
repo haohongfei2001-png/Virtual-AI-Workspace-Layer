@@ -244,7 +244,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   if(value.search!==undefined&&value.workingSet!==undefined)throw Error('invalid-frame-query');
   const {role:ignored,...rest}=value;if(rest.rowWindows!==undefined)rest.rowWindows=validateFrameRowWindows(rest.rowWindows);return structuredClone(rest);
  }
- async function read(value,publish,location=null,retryToken=null){
+ async function read(value,publish,location=null,retryToken=null,trigger=null){
   if(readTerminal||recovery||backup||location&&!locationCurrent(location))return null;
   clearNativeInteraction();
   // A ready VIEW replaces this role's issued native plans. Do not replace them
@@ -266,10 +266,31 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   if(budget.remaining()===Infinity)splits=0;
   if(!location&&!budget.begin()){fail('read-budget-exhausted');return null;}
   let effective={...requested},polls=0;
-  try{while(live(ticket)){
+  try{
+   // Retire the old intent immediately. Only defer transport for typed edits,
+   // never opening, paging, clearing the view, or a background refresh.
+   if(trigger==='search-edit'&&requested.search&&!publish)await delay(32,controller.signal);
+   while(live(ticket)){
    if(location&&!locationCurrent(location))return null;if(!location)budget.check();if(++polls>600)throw Error('frame-preparation-limit');
    const current=grant;
-   let response=await withRequestDeadline(()=>cancellable(()=>runtime.sendMessage({v:1,type:'HOST_UI_VIEW',grantId:current.id,mountId:current.mountId,query:effective,...(retryToken?{retryToken}:{}),...(location?{locateProjectId:location.projectId}:{})}),controller.signal),{timeoutMs:location?Math.max(1,6000-(elapsedNow()-location.started)):Math.min(6000,budget.remaining()),now:elapsedNow,schedule,cancel});
+   const timeoutMs=location?Math.max(1,6000-(elapsedNow()-location.started)):Math.min(6000,budget.remaining());
+   const getView=()=>runtime.sendMessage({v:1,type:'HOST_UI_VIEW',grantId:current.id,mountId:current.mountId,query:effective,...(retryToken?{retryToken}:{}),...(location?{locateProjectId:location.projectId}:{})});
+   const request=()=>cancellable(getView,controller.signal);
+   // Only a missing transport reply on the first read after a confirmed write
+   // may be read once more. Keep one deadline and never repeat the write,
+   // explicit refusals, withdrawals, stale-view retries, or location tokens.
+   const afterCommit=trigger==='post-commit'&&publish&&polls===1&&!retryToken&&!location;
+   const started=afterCommit?elapsedNow():null;
+   const refresh=async()=>{
+    const reply=await request();
+    if(reply!==null&&reply!==undefined)return reply;
+    return cancellable(()=>{
+     const elapsed=elapsedNow()-started;
+     if(!live(ticket)||grant!==current||controller.signal.aborted||!(elapsed>=0&&elapsed<timeoutMs))return null;
+     return getView();
+    },controller.signal);
+   };
+   let response=await withRequestDeadline(afterCommit?refresh:request,{timeoutMs,now:elapsedNow,schedule,cancel});
    retryToken=null;
    if(!live(ticket)||location&&!locationCurrent(location))return null;if(!location)budget.check();
    // Existing VIEW transport carries a current owner's withdrawal, including
@@ -433,6 +454,14 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   }catch{return {ok:false,reason:'current-entry-unavailable'};}
   finally{finishMutation(attempt,true);}
  }
+ async function refreshCommittedHorizon(result,current,renderer){
+  dirty=false;
+  const pending=read(query,true,null,null,'post-commit'),ticket=serial;
+  const page=await pending;
+  if(!page||!live(ticket)||navigation!==renderer||grant?.id!==current.id||grant?.mountId!==current.mountId||
+     page.viewSession?.H!==result.viewSession.H||page.viewSession?.policyRevision!==result.viewSession.policyRevision)return {ok:false,reason:'horizon-refresh-unavailable'};
+  return result;
+ }
  async function undoAutoHorizon(value){if(readTerminal)return;
   const decision=autoChange;
   if(!decision||value?.id!==decision.id||role!=='workspace'||closed||horizonPending||recovery||backup||!grantCurrent()||Date.parse(decision.expiresAt)<=now()||workspaceRevision!==decision.workspaceRevision||(query.segment??0)!==0||query.search||query.workingSet)return {ok:false,reason:'auto-undo-unavailable'};
@@ -442,7 +471,8 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
    if(closed||navigation!==renderer||grant?.id!==current.id||!grantCurrent()||autoChange!==decision||serial!==ticket||(query.segment??0)!==0||query.search||query.workingSet)return {ok:false,reason:'auto-undo-unavailable'};
    if(result?.ok!==true)return {ok:false,reason:result?.reason??'auto-undo-unavailable'};
    if(result.segment!==0||result.workspaceRevision!==decision.workspaceRevision+1||result.viewSession?.H!==decision.previousH||result.viewSession.policyRevision!==decision.policyRevision+1||result.viewSession.T!==viewSession.T||result.viewSession.Z!==viewSession.Z)throw Error('invalid-auto-undo-response');
-   clearAutoNotice();workspaceRevision=result.workspaceRevision;viewSession=result.viewSession;query={segment:0,offset:0,limit:8};dirty=false;await read(query,true);return result;
+   clearAutoNotice();workspaceRevision=result.workspaceRevision;viewSession=result.viewSession;query={segment:0,offset:0,limit:8};
+   return await refreshCommittedHorizon(result,current,renderer);
   }catch{return {ok:false,reason:'auto-undo-unavailable'};}
   finally{finishMutation(attempt);}
  }
@@ -458,7 +488,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
    if(!Number.isSafeInteger(result.segment)||result.segment<0||result.segment>1000000||result.viewSession?.H!==expectedH||!Number.isSafeInteger(result.workspaceRevision))return {ok:false,reason:'invalid-horizon-response'};
    workspaceRevision=result.workspaceRevision;viewSession=result.viewSession;
    query={segment:result.segment,offset:0,limit:8,...(query.search?{search:query.search}:{}),...(query.workingSet?{workingSet:query.workingSet}:{})};
-   dirty=false;await read(query,true);return result;
+   return await refreshCommittedHorizon(result,current,renderer);
   }catch{return {ok:false,reason:'horizon-change-unavailable'};}
   finally{finishMutation(attempt);}
  }
@@ -471,7 +501,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
    if(!valid())return {ok:false,reason:'compact-rows-change-unavailable'};
    if(result?.ok!==true)return {ok:false,reason:result?.reason??'compact-rows-change-unavailable'};
    if(!Number.isSafeInteger(result.workspaceRevision)||result.workspaceRevision<expectedRevision||result.compactRows!==compactRows)return {ok:false,reason:'invalid-compact-rows-response'};
-   workspaceRevision=result.workspaceRevision;dirty=false;const page=await read(query,true);
+   workspaceRevision=result.workspaceRevision;dirty=false;const page=await read(query,true,null,null,'post-commit');
    if(!valid()||!page||!Number.isSafeInteger(page.workspaceRevision)||page.workspaceRevision<result.workspaceRevision||page.compactRows!==compactRows)return {ok:false,reason:'compact-rows-refresh-unavailable'};
    return result;
   }catch{return {ok:false,reason:'compact-rows-change-unavailable'};}
@@ -489,7 +519,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
    if(!Number.isSafeInteger(result.workspaceRevision)||result.workspaceRevision<expectedRevision||!Number.isSafeInteger(result.workingSet?.total)||result.workingSet.total<0||result.workingSet.total>1000||!(result.workingSet.currentRefId===null||typeof result.workingSet.currentRefId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(result.workingSet.currentRefId)))return {ok:false,reason:'invalid-working-set-response'};
    workspaceRevision=result.workspaceRevision;
    query={...query,...(query.workingSet?{workingSet:{...query.workingSet,offset:0}}:{})};
-   dirty=false;const page=await read(query,true);
+   dirty=false;const page=await read(query,true,null,null,'post-commit');
    if(!valid()||!page||!Number.isSafeInteger(page.workspaceRevision)||page.workspaceRevision<result.workspaceRevision)return {ok:false,reason:'working-set-refresh-unavailable'};
    return result;
   }catch{return {ok:false,reason:'working-set-change-unavailable'};}
@@ -666,7 +696,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   closed=false;grant=value;grantCurrent=isCurrent;void refreshSurfaceState();
   if(!navigation){if(role==='sidebar'){doc.addEventListener?.('focusin',revealSidebarFocus);doc.addEventListener?.('keydown',revealSidebarFocus);if(typeof doc.defaultView.ResizeObserver==='function'){sidebarResize=new doc.defaultView.ResizeObserver(queueSidebarSize);sidebarResize.observe(privateRoot);}}wasHidden=doc.visibilityState==='hidden';doc.addEventListener?.('visibilitychange',foreground);doc.defaultView.addEventListener?.('pagehide',flushDepartureLayout);visibilityAttached=true;root=doc.createElement('div');root.setAttribute('data-vaiwl-frame-root','');privateRoot.append(root);
    const owner=root;
-   navigation=navigationFactory({document:doc,surface:{role,root,...(role==='sidebar'?{scrollOwner:'native-nav'}:{})},adapter:{currentURL:()=>currentNativeURL,isCurrent:value=>!!currentNativeURL&&policy.sameTarget(value,currentNativeURL),nativeHref:input=>policy.nativeHref(input),navigationPlan:ref=>plans.get(ref.id),projectNavigationPlan:group=>projectPlans.get(group.id),status(){}},onExit:()=>lifecycle.exit(),onDispatch:dispatchCurrent,onNativeInteractionStart:beginNativeInteraction,onViewChange:view=>{if(owner===root)saveResumeView(view);},onSidebarLayout:queueSidebarSize,onSidebarReveal:revealSidebarRect,onSidebarRestore:scroll=>{sidebarRestore=scroll;queueSidebarSize();},onFrameRendered:(page,counts)=>{receipt(page,'rendered',counts);queueSidebarSize();},onProjectionRequest:next=>read(next,false),onPresentationRequest:presentIntent,onCurrentWorkspaceEntry:enterCurrent,onCalibrationEntry:calibrateEntry,onUndoTimePolicyRequest:undoAutoHorizon,onHorizonRequest:setHorizon,onCompactRowsRequest:setCompactRows,onWorkingSetRequest:changeWorkingSet,onRecoveryRequest:openRecovery,onBackupRequest:openBackup,onLocalDataRequest:async()=>{if(role!=='sidebar'||!grantCurrent())return {ok:false};return withRequestDeadline(()=>runtime.sendMessage({v:1,type:'HOST_UI_LOCAL_DATA',grantId:grant.id,mountId:grant.mountId}),{timeoutMs:1000,now:elapsedNow,schedule,cancel}).catch(()=>({ok:false}));},onSnippetsRequest:openSnippets,onSnippetLocateRequest:locateSearchSnippet});
+   navigation=navigationFactory({document:doc,surface:{role,root,...(role==='sidebar'?{scrollOwner:'native-nav'}:{})},adapter:{currentURL:()=>currentNativeURL,isCurrent:value=>!!currentNativeURL&&policy.sameTarget(value,currentNativeURL),nativeHref:input=>policy.nativeHref(input),navigationPlan:ref=>plans.get(ref.id),projectNavigationPlan:group=>projectPlans.get(group.id),status(){}},onExit:()=>lifecycle.exit(),onDispatch:dispatchCurrent,onNativeInteractionStart:beginNativeInteraction,onViewChange:view=>{if(owner===root)saveResumeView(view);},onSidebarLayout:queueSidebarSize,onSidebarReveal:revealSidebarRect,onSidebarRestore:scroll=>{sidebarRestore=scroll;queueSidebarSize();},onFrameRendered:(page,counts)=>{receipt(page,'rendered',counts);queueSidebarSize();},onProjectionRequest:(next,trigger)=>read(next,false,null,null,trigger==='search-edit'?trigger:null),onPresentationRequest:presentIntent,onCurrentWorkspaceEntry:enterCurrent,onCalibrationEntry:calibrateEntry,onUndoTimePolicyRequest:undoAutoHorizon,onHorizonRequest:setHorizon,onCompactRowsRequest:setCompactRows,onWorkingSetRequest:changeWorkingSet,onRecoveryRequest:openRecovery,onBackupRequest:openBackup,onLocalDataRequest:async()=>{if(role!=='sidebar'||!grantCurrent())return {ok:false};return withRequestDeadline(()=>runtime.sendMessage({v:1,type:'HOST_UI_LOCAL_DATA',grantId:grant.id,mountId:grant.mountId}),{timeoutMs:1000,now:elapsedNow,schedule,cancel}).catch(()=>({ok:false}));},onSnippetsRequest:openSnippets,onSnippetLocateRequest:locateSearchSnippet});
    void bootstrapResume();void refreshManagement();return;
   }
   // Renewal updates this same authority guard only. DATA_CHANGED, entry and

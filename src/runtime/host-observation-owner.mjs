@@ -1,4 +1,4 @@
-import {nativeWitnessActive,hostNativeChannel} from '../data/native-facts.mjs';
+import {nativeFieldConflicted,nativeFieldWitness,nativeWitnessActive,hostNativeChannel} from '../data/native-facts.mjs';
 import {nativeSourceIncarnation} from './native-source-incarnation.mjs';
 import {splitCurrentObservation,validateCurrentSurfaceRelation,CURRENT_OBSERVATION_PROTOCOL} from '../host/current-observation-batch.mjs';
 import {continuationSemanticFingerprint} from '../data/native-observation-continuation.mjs';
@@ -8,7 +8,35 @@ import {withRequestDeadline} from '../data/request-deadline.mjs';
 import {surfaceBatch} from '../host/surface-batch.mjs';
 import {directoryTarget,directoryRequest,directoryBatch} from '../host/directory-batch.mjs';
 import {digest} from '../data/hash.mjs';
-import {lifecycleKind,validateNativeLifecycleChange} from '../data/native-lifecycle.mjs';
+import {nativeDeleted,lifecycleKind,validateNativeLifecycleChange} from '../data/native-lifecycle.mjs';
+// A sidebar disclosure cannot introduce or refresh a project URL. Match its
+// ID and visible label against an independently witnessed route in this scope.
+// Return the earliest expiry so the write guard also covers async commits.
+export function expandedMemberDeadline({scope,profile,facts,actualURL,clock,observedLink=null,validUntil=null},claim){
+ const {projectId,conversationId,projectLabel}=claim;
+ if(scope.kind!=='browser-local'||scope.key!==facts.scopeKey||!scope.key||profile.visibleNavigationOnly!==true||
+    profile.nativePaneFlow!=='pane-v1'||profile.memberAssociation!=='route-linked-project-panel-v1')return null;
+ const route=profile.urlPolicy.parse(actualURL),stored=facts.projects[projectId],project=stored??observedLink,prior=facts.membership[conversationId];
+ if(!['home','conversation'].includes(route.kind)||route.conversationId===conversationId&&route.containerHint&&route.containerHint!==projectId||
+    !project||project.id!==projectId||project.availability!=='available'||!project.nativeName||project.nativeName!==projectLabel||
+    nativeDeleted(facts,'projects',projectId)||nativeDeleted(facts,'refs',conversationId)||
+    prior?.state==='NONE'||prior?.state==='PROJECT'&&prior.projectId!==projectId||nativeFieldConflicted(prior,'state'))return null;
+ const target=profile.urlPolicy.parse(project.nativeUrl);
+ if(target.kind!=='project'||target.projectId!==projectId||target.navigationURL!==project.nativeUrl)return null;
+ // A first observation may include the independent, visible project href in
+ // this very packet. Only the owner supplies its deadline. Never synthesize it
+ // from the disclosure, a chat URL or a label.
+ if(!stored)return Date.parse(validUntil)>Date.parse(clock)?Date.parse(validUntil):null;
+ let until=Infinity;
+ for(const field of ['nativeName','nativeUrl','availability']){
+  const proof=nativeFieldWitness(project,field),source=facts.sources[proof.sourceId];
+  if(nativeFieldConflicted(project,field)||source?.channel!=='host-dom'||(proof.channel??source.channel)!=='host-dom'||
+     source.admission?.profileId!==profile.id||source.admission.profileVersion!==profile.revision||
+     !nativeWitnessActive(proof,facts,clock))return null;
+  until=Math.min(until,Date.parse(proof.validUntil),Date.parse(source.validUntil));
+ }
+ return until;
+}
 /** Privileged owner; the gate recognizes request object identity, never serialized labels. */
 export function createHostObservationOwner({handshake,authority,getFrame,profiles,onAccepted=null,foregroundReadPending=()=>false,onSendIntent=null,onSendGap=null,onNativeDelta=null,onCurrentObserved=null,ackAdmission=null,now=Date.now,maxProducers=128,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout,makeId=()=>crypto.randomUUID()}={}){
  if(!handshake?.verify||!handshake?.isBound||!handshake?.matchesFrame||!authority?.peek||!authority?.scopeFor||typeof getFrame!=='function'||!(profiles instanceof Map))throw Error('invalid-host-observation-owner');
@@ -150,7 +178,8 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
    if(resolution.state!=='verified'||!scope)return rejected('unverified-host-scope');
    const grant=resolution.grant,profile=profiles.get(proposal.profileId);
    if(!profile||profile.revision!==proposal.profileVersion)return rejected('unsupported-host-profile');
-   const guard=()=>profiles.get(profile.id)===profile&&profile.revision===proposal.profileVersion&&!stopped&&attempt.active&&elapsedNow()>=attempt.started&&elapsedNow()-attempt.started<6000&&handshake.isBound(proposal,sender)&&authority.peek(frame).grant?.id===grant.id&&authority.peek(frame).grant?.scopeEpoch===grant.scopeEpoch;
+   let projectDeadline=Infinity;
+   const guard=()=>(projectDeadline===Infinity||now()<projectDeadline&&authority.scopeFor(frame)?.key===scope.key)&&profiles.get(profile.id)===profile&&profile.revision===proposal.profileVersion&&!stopped&&attempt.active&&elapsedNow()>=attempt.started&&elapsedNow()-attempt.started<6000&&handshake.isBound(proposal,sender)&&authority.peek(frame).grant?.id===grant.id&&authority.peek(frame).grant?.scopeEpoch===grant.scopeEpoch;
    const producerCurrent=()=>!stopped&&handshake.isBound(proposal,sender)&&authority.peek(frame).grant?.id===grant.id&&authority.peek(frame).grant?.scopeEpoch===grant.scopeEpoch;
    const time=now();for(const [key,value]of producers)if(value.until<=time&&value.isBound?.()!==true){producers.delete(key);discardBody(key);}
    if(!producers.has(proposal.producerToken)&&producers.size>=maxProducers)return rejected('host-producer-capacity');
@@ -223,7 +252,25 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
    const projectIds=[...new Set([...batch.projects.map(p=>p.id),...surfaceProposal.payload.membershipClaims.filter(c=>c.asserted==='PROJECT').map(c=>c.projectId)])];
    const page=await repository.page(scope,{ids:{projects:projectIds,refs:batch.refs.map(r=>r.id)},limit:512},{guard,signal:attempt.abort.signal});
    const {sourceId,generation,sourceRevision}=nativeSourceIncarnation(page.facts.sources,profile);
-   batch=surfaceBatch(surfaceProposal,{scope,binding:proposal,profile,urlPolicy:profile.urlPolicy,sourceRevision,observedAt,validUntil,knownProjects:Object.keys(page.facts.projects)});
+   batch=surfaceBatch(surfaceProposal,{scope,binding:proposal,profile,urlPolicy:profile.urlPolicy,sourceRevision,observedAt,validUntil,knownProjects:Object.keys(page.facts.projects),
+    admitExpandedMember:(claim,observedLink)=>{
+     const deadline=expandedMemberDeadline({scope,profile,facts:page.facts,actualURL:frame.actualURL,clock:new Date(now()).toISOString(),observedLink,validUntil},claim);
+     if(!deadline)return false;
+     projectDeadline=Math.min(projectDeadline,deadline);return true;
+    }});
+   // A denied join must not update only the href, leaving a previously
+   // recorded P membership paired with Q's link. A newly proven project
+   // route can still replace both fields in the same atomic observation.
+   if(scope.kind==='browser-local'&&profile.nativePaneFlow==='pane-v1'){
+    const accepted=new Map(batch.membership.map(row=>[row.id,row]));
+    batch.refs=batch.refs.filter(ref=>{
+     const hint=profile.urlPolicy.parse(ref.nativeUrl).containerHint;
+     const relation=accepted.get(ref.id)??page.facts.membership[ref.id];
+     return !hint||!relation||relation.state==='UNKNOWN'||relation.state==='PROJECT'&&relation.projectId===hint;
+    });
+    const retained=new Set(batch.refs.map(row=>row.id));
+    batch.membership=batch.membership.filter(row=>retained.has(row.id));
+   }
    if(!await handshake.verify(proposal,sender)||!guard())return rejected('stale-host-document');
    const receiptId='dom_'+digest([grant.id,proposal.producerToken,proposal.localSeq,semanticFingerprint]).slice(0,48);
    request={operationId:receiptId,expectedRevision:page.revision,batch};

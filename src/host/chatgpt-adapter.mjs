@@ -471,8 +471,27 @@ if(!p){
  function projectSurface(geometry=true,onFailure=()=>{}){
   const history=one(nativeLayout.historyList??profile.regions.history),header=one(nativeLayout.header),slot=one(nativeLayout.navigationSlot);
   if(!header){onFailure(null,'header');return null;}
-  let historyPresentation=history?historyPresentationFor(one(profile.regions.history),history):null;if(!historyPresentation&&history){historySelections.delete(history);historyPresentation=historyPresentationFor(one(profile.regions.history),history);}
-  return inspectNativeProjectSurface({document,profile,urlPolicy,history,header,slot,button:returnControl,isOwnedMask,geometry,historyPresentation,onFailure:stage=>onFailure(projectSurfaceFailureReasons.includes(stage)?stage:null)});
+  // A partitioned sidebar has its own independent proof in sidebarVersion.
+  // No row will be masked. The legacy list rectangle is only needed if
+  // something inside its source could reach the project's wide gutters.
+  const readHistory=viewport=>{
+   if(profile.sidebarComposition==='partitioned-flow-v1'&&!geometry)return {maskRoots:[],rect:null};
+   const source=history?one(profile.regions.history):null;
+   if(profile.sidebarComposition==='partitioned-flow-v1'&&source&&source===history.closest(profile.regions.history)){
+    const nav=source.getBoundingClientRect(),port=viewport.getBoundingClientRect();
+    // nativeHistoryListRect confines every positive-width row to NAV.
+    // Compare against the same client interval used by the gutter proof,
+    // including fractional borders and a possible scrollbar on the left.
+    const left=port.x+viewport.clientLeft,right=left+viewport.clientWidth;
+    if([nav.left,nav.right,left,right].every(Number.isFinite)&&nav.right>nav.left&&right>left&&
+      (nav.right<=left||right<=nav.left)&&['auto','scroll','hidden'].includes(document.defaultView.getComputedStyle(source).overflowX))
+     return {maskRoots:[],rect:null};
+   }
+   let presentation=history?historyPresentationFor(source,history):null;
+   if(!presentation&&history&&historySelections.has(history)){historySelections.delete(history);presentation=historyPresentationFor(source,history);}
+   return presentation;
+  };
+  return inspectNativeProjectSurface({document,profile,urlPolicy,history,header,slot,button:returnControl,isOwnedMask,geometry,readHistory,onFailure:stage=>onFailure(projectSurfaceFailureReasons.includes(stage)?stage:null)});
  }
  function currentProjectSurface(inspection,geometry=true,onFailure=()=>{}){
   if(!inspection||document.location.href!==url)return null;

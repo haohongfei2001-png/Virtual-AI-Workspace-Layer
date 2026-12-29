@@ -421,7 +421,11 @@ ${active} #${workspaceId}{display:flex!important;visibility:visible!important;gr
  const paneThread=plan.kind==='conversation'&&plan.root.matches('[data-app-action-timeline-scroll]')&&
   plan.root.closest('[data-app-shell-main-pane]')&&plan.composer.parentElement===plan.root&&
   plan.composer.matches('div:has(> [data-thread-scroll-footer]:only-child)')&&
-  plan.composer.querySelector('form[data-chatgpt-composer][data-composer-placement="thread"]');
+  (plan.composer.querySelector('form[data-chatgpt-composer][data-composer-placement="thread"]')||
+   // The thread-find footer uses a separate form marker. Its native backdrop
+   // already positions the editor and jump button. Keep that same scrollport.
+   plan.root.hasAttribute('data-thread-reading')&&plan.composer.querySelectorAll('form').length===1&&
+   plan.composer.querySelector('[data-thread-composer-backdrop] form[data-thread-find-composer][data-composer-placement="thread"]'));
  if(paneThread&&plan.focusViewport===plan.root&&plan.reading.parentElement===plan.root&&
     plan.rootPosition==='static'&&plan.document.defaultView.getComputedStyle(plan.composer).position==='absolute'){
   // Do not collapse a virtualized timeline. That changes its scroll range,

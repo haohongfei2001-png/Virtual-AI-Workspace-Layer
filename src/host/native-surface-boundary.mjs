@@ -1,6 +1,6 @@
 // Shared semantic changes that can make an observed native boundary current.
 // Attribute observation only schedules a new proof; it never admits a region.
-export const NATIVE_LAYOUT_ATTRIBUTES=Object.freeze(['class','style','hidden','inert','role','tabindex','data-composer-placement','data-chatgpt-composer','data-sidebar-chatgpt-conversation-key','aria-hidden']);
+export const NATIVE_LAYOUT_ATTRIBUTES=Object.freeze(['class','style','hidden','inert','role','tabindex','data-composer-placement','data-chatgpt-composer','data-thread-find-composer','data-thread-composer-backdrop','data-thread-reading','data-sidebar-chatgpt-conversation-key','aria-hidden']);
 // Observed navigation boundaries only. A visible sidebar never supplies scope,
 // Project membership or native identity; the caller still validates each item.
 export const CHATGPT_SIDEBAR_SELECTOR='aside[data-app-shell-left-panel-appearance] [data-sidebar-navigation-root] [data-slate-sidebar-content], div[role="dialog"][aria-modal="true"][data-state="open"] [data-sidebar-navigation-root]';
@@ -156,6 +156,8 @@ export function paneProjectMember(document,profile,urlPolicy,nav,anchor){
   if(target.kind!=='conversation'||target.containerHint!==project.projectId||
      !/^\/g\/g-p-[0-9a-f]{32}\/c\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(href)||
      anchor.href!==target.navigationURL)return null;
+  const archiveId=anchor.closest(paneArchive)?.getAttribute('data-sidebar-archive-chatgpt-id');
+  if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(archiveId)&&archiveId!==target.conversationId)return null;
   const title=anchor.getAttribute('aria-label');
   if(!title||title.length>200||title.trim()!==title||anchor.textContent.trim()!==title)return null;
   return {projectId:project.projectId,nativeTitle:project.nativeTitle,conversationId:target.conversationId};

@@ -27,10 +27,16 @@ const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>
  </div></div></div></main></body></html>`;
 const browser=await chromium.launch({headless:true,...(process.env.FREE_CHROME_EXECUTABLE?{executablePath:process.env.FREE_CHROME_EXECUTABLE}:{}),args:['--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>']});
 try{
+ let passed=0;
+ for(const kind of ['original','thread-find']){
+ const fixture=kind==='original'?html:html
+  .replace('data-app-action-timeline-scroll>', 'data-app-action-timeline-scroll data-thread-reading>')
+  .replace('<form data-chatgpt-composer','<div data-thread-composer-backdrop><form data-thread-find-composer')
+  .replace('</form>','</form></div>');
  const page=await browser.newPage({viewport:{width:1411,height:831}});
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
-  if(u.href===url)return route.fulfill({contentType:'text/html',body:html});
+  if(u.href===url)return route.fulfill({contentType:'text/html',body:fixture});
   if(u.origin!=='https://pane.invalid'||!/^\/src\/[\w/-]+\.mjs$/.test(u.pathname))return route.abort();
   return route.fulfill({contentType:'text/javascript',body:await readFile('.'+u.pathname)});
  });
@@ -99,5 +105,8 @@ try{
   return r;
  });
  for(const [name,value] of Object.entries(result))assert.equal(value,true,name+' '+JSON.stringify(result));
- console.log(JSON.stringify({status:'PASS',checks:Object.keys(result).length,evidence:'SYNTHETIC_CHROMIUM'}));
+ passed+=Object.keys(result).length;
+ await page.close();
+ }
+ console.log(JSON.stringify({status:'PASS',checks:passed,evidence:'SYNTHETIC_CHROMIUM'}));
 }finally{await browser.close();}

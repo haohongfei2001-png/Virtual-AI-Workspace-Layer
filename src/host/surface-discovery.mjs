@@ -120,7 +120,28 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       }
     }
     const limit=Math.max(1,Math.min(256,Number.isInteger(profile.maxCandidates)?profile.maxCandidates:256));
-    function candidate(node,root,regionKind,entity) {
+    const paneAliases=new Map(),ambiguousIds=new Set();
+    // Query only exact chat IDs, including aliases beyond this walker's page.
+    // Container hints can veto a contradictory link but cannot prove a join.
+    function ambiguousPaneTarget(id){
+      if(!pane||!profile.visibleNavigationOnly||!/^[a-f0-9-]{36}$/i.test(id))return false;
+      if(paneAliases.has(id))return paneAliases.get(id);
+      let hint=route.kind==='conversation'&&route.conversationId===id?route.containerHint:null;
+      for(const root of [roots.get('history'),roots.get('members')]){
+        if(!root)continue;
+        const peers=root.querySelectorAll('a[href$="/c/'+id+'"]');
+        if(peers.length>8)return true;
+        for(const peer of peers){
+          if(!navigationVisible(document,peer))continue;
+          const other=urlPolicy.parse(peer.getAttribute('href'));
+          if(other.kind!=='conversation'||other.conversationId!==id||!other.containerHint)continue;
+          if(hint&&hint!==other.containerHint){paneAliases.set(id,true);return true;}
+          hint=other.containerHint;
+        }
+      }
+      paneAliases.set(id,false);return false;
+    }
+    function candidate(node,root,regionKind,entity,linked=null) {
       // A pane disclosure button only expands a list. It must never be
       // registered as an unresolved project action, even by a broad selector.
       if(pane&&entity==='project'&&node.tagName==='BUTTON')return null;
@@ -131,15 +152,31 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       if(!parsed&&!(entity==='project'&&node.tagName==='BUTTON')) return null;
       const id=parsed?.kind===entity?(entity==='project'?parsed.projectId:parsed.conversationId):null;
       if(candidateOnly&&id)return null;
+      if(entity==='conversation'&&id&&(ambiguousIds.has(id)||ambiguousPaneTarget(id)))return null;
       const label=isProjectList(regionKind)?observedProjectListTitle(document,node,root,code=>{if(!candidateOnly)summary.memberReject[code]=Math.min(256,summary.memberReject[code]+1);},membershipVisible):title(node);if(!label)return null;
       const handle=control(node,root,regionKind,entity,id?JSON.stringify([entity,id,parsed.navigationURL]):null,label.titleState==='exact'?label.nativeTitle:null);
       const target=id?{kind:'resolved',entity,nativeId:id,navigationURL:parsed.navigationURL,liveHandle:handle}:{kind:'live-control',control:handle,navigationURL:null};
       const result={renderKey:id?`${entity}:${id}`:`candidate:${handle.id}`,entity,...label,target,evidence:evidence(regionKind,isProjectList(regionKind)?'title-leaf':'textContent',href?'href':'button')};
-      // The same conversation may expose both ordinary and container routes.
-      // Keep the first actually observed href/handle; do not fabricate a URL or
-      // let equivalent aliases reject unrelated rows in the bounded page.
-      // Conflicting names or identity queries still reach the strict owner gate.
-      if(entity==='conversation'&&id&&label.titleState==='exact'&&candidates.some(prior=>prior.entity===entity&&prior.titleState==='exact'&&prior.nativeTitle===label.nativeTitle&&prior.target.kind==='resolved'&&prior.target.nativeId===id&&prior.target.navigationURL!==parsed.navigationURL&&typeof urlPolicy.sameTarget==='function'&&urlPolicy.sameTarget(prior.target.navigationURL,parsed.navigationURL)))return result;
+      // An exact member anchor can replace an earlier ordinary alias. Carry
+      // the entire observed candidate (including its own handle) or neither.
+      if(entity==='conversation'&&id){
+        const index=candidates.findIndex(row=>row.entity===entity&&row.target.kind==='resolved'&&row.target.nativeId===id);
+        const prior=candidates[index];
+        if(prior){
+          const sameTitle=prior.titleState===label.titleState&&prior.nativeTitle===label.nativeTitle;
+          const sameURL=prior.target.navigationURL===parsed.navigationURL;
+          const equivalent=sameURL||urlPolicy.sameTarget?.(prior.target.navigationURL,parsed.navigationURL);
+          if(pane&&profile.visibleNavigationOnly){
+            const oldHint=urlPolicy.parse(prior.target.navigationURL).containerHint;
+            if(!sameTitle||!equivalent||oldHint&&parsed.containerHint&&oldHint!==parsed.containerHint){
+              ambiguousIds.add(id);candidates.splice(index,1);claims.delete(id);return null;
+            }
+            if(linked&&parsed.containerHint===linked.projectId){candidates[index]=result;return result;}
+            return prior;
+          }
+          if(sameTitle&&label.titleState==='exact'&&!sameURL&&equivalent)return result;
+        }
+      }
       candidates.push(result);return result;
     }
     // A canonical current Project needs route identity and the explicitly scoped
@@ -231,14 +268,16 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       // a sidebar identity query or conflicting title must not disappear merely
       // because a Project relationship was proposed for the same C.
       if(regionKind==='history'&&!panelAssociation&&page.memberIds.size){const parsed=urlPolicy.parse(node.getAttribute('href'));if(parsed.kind==='conversation'&&page.memberIds.has(parsed.conversationId))continue;}
-      const linked=pane&&route.kind==='project'&&regionKind==='history'&&!candidateOnly?
+      const revisit=pane&&profile.visibleNavigationOnly===true&&profile.memberAssociation==='route-linked-project-panel-v1'&&
+        (route.kind==='home'||route.kind==='conversation');
+      const linked=pane&&(route.kind==='project'||revisit)&&regionKind==='history'&&!candidateOnly?
         paneProjectMember(document,profile,urlPolicy,root,node):null;
       const sameProject=linked&&route.kind==='project'&&linked.projectId===route.projectId;
       const project=sameProject&&candidates.find(c=>c.entity==='project'&&c.target.nativeId===linked.projectId);
       // Keep the verified pair in one bounded observation. On continuation
       // recheck the actual visible node and label, never carry a witness.
       if(sameProject&&!project&&limit>1&&candidates.length+2>limit){region.pending=node;break;}
-      const item=candidate(node,root,regionKind,regionKind==='projects'?'project':'conversation');
+      const item=candidate(node,root,regionKind,regionKind==='projects'?'project':'conversation',linked);
       if(!candidateOnly&&regionKind==='members'&&item)summary.titles++;
       if(regionKind==='projects'||!item||item.target.kind!=='resolved')continue;
       const conversationId=item.target.nativeId;
@@ -250,6 +289,19 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
           evidence:evidence('current-project-route','native-sidebar-project','route-linked-member')});
         claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:linked.projectId,upstreamRevision:null,
           evidence:evidence('members','current-project-route','native-sidebar-project','route-linked-member')});
+      }
+      // An expanded disclosure has no project destination. Only propose a
+      // join to the owner's independently observed, still-live project URL.
+      else if(revisit&&linked?.conversationId===conversationId&&item.titleState==='exact'){
+        const previous=claims.get(conversationId);
+        if(previous?.reason==='ambiguous-pane-member'||previous?.asserted==='PROJECT'&&
+            (previous.projectId!==linked.projectId||previous.projectLabel!==linked.nativeTitle)||
+            route.conversationId===conversationId&&route.containerHint&&route.containerHint!==linked.projectId){
+          claims.set(conversationId,{conversationId,asserted:'UNKNOWN',projectId:null,reason:'ambiguous-pane-member',evidence:evidence(regionKind)});
+        }else if(candidates.includes(item)){
+          claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:linked.projectId,projectLabel:linked.nativeTitle,
+            upstreamRevision:null,evidence:evidence('members','native-sidebar-project','expanded-member-link')});
+        }
       }
       else if(!claims.has(conversationId)) claims.set(conversationId,{conversationId,asserted:'UNKNOWN',projectId:null,reason:'membership-not-observed',evidence:evidence(regionKind)});
     }

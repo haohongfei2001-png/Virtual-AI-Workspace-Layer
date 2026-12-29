@@ -31,7 +31,9 @@ try{
  report.buildManifestHash=createHash('sha256').update(manifest).digest('hex');
  verifyHost(report.package.unpacked);
  const target=build.origin+'/g/'+P+'/project';
- context=await chromium.launchPersistentContext(join(directory,'profile'),{headless:true,viewport:{width:1400,height:900},executablePath:process.env.FREE_CHROME_EXECUTABLE,ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging',...historicalNetworkGuardArgs(guard.config)]});
+ const headless=process.env.FREE_PANEL_HEADED!=='1';
+ report.browserMode=headless?'HEADLESS':'HEADED';
+ context=await chromium.launchPersistentContext(join(directory,'profile'),{headless,viewport:{width:1400,height:900},executablePath:process.env.FREE_CHROME_EXECUTABLE,ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging',...historicalNetworkGuardArgs(guard.config)]});
  report.browser=context.browser().version();await context.route('**/*',route=>{
   const request=route.request();
   if(request.url()===target&&request.method()==='GET'&&request.resourceType()==='document')
@@ -105,7 +107,7 @@ try{
     const name=event.target.closest('button')?.getAttribute('aria-label');
     if(!['返回工作空间','返回原生阅读'].includes(name))return;
     const start=performance.now(),show=name==='返回工作空间';
-    let ready=false;
+    let ready=false,firstFrame=null,firstHit=null;
     const measure=()=>{
      const board=document.querySelector('#fixture-shell > [data-va-owned][id$="_workspace"]');
      const n=show?board?.querySelector('iframe'):document.querySelector('button[aria-label="返回工作空间"]');
@@ -114,7 +116,9 @@ try{
      const now=performance.now();
      const correct=!!rect&&rect.width>0&&rect.height>0&&n.contains(hit)&&
        document.querySelector('#project-panel').checkVisibility({checkVisibilityCSS:true})!==show;
-     if(ready&&correct)turnSamples.push({show,ms:now-start});
+     firstFrame??=now-start;
+     if(correct)firstHit??=now-start;
+     if(ready&&correct)turnSamples.push({show,ms:now-start,firstFrame,firstHit});
      else if(now-start<3000){ready=correct;requestAnimationFrame(measure);}
     };
     requestAnimationFrame(measure);
@@ -127,15 +131,53 @@ try{
    assert(await original.evaluate(n=>n.isConnected&&n===document.querySelector('#fixture-shell iframe')));
   }
   const samples=await page.evaluate(()=>turnSamples);
+  // Diagnostic only. Keep every full two-frame sample in the budget, even
+  // when the browser delayed its very first animation frame.
+  report.scheduling={};
   report.response={};
   for(const show of [true,false]){
-   const values=samples.filter(v=>v.show===show).map(v=>v.ms);
+   const direction=samples.filter(v=>v.show===show);
+   report.scheduling[show?'workspace':'native']=direction.map(({firstFrame,firstHit,ms})=>({firstFrame,firstHit,ms}));
+   const values=direction.map(v=>v.ms);
    assert.equal(values.length,20);
    const sorted=[...values].sort((a,b)=>a-b);
    report.response[show?'workspace':'native']={count:values.length,first:values[0],p50:sorted[9],p95:sorted[18],max:sorted[19],values};
   }
   console.log(JSON.stringify(report.response));
   report.checks.push('twenty-trusted-round-trips');
+ }
+ if(process.argv.includes('--sustained')){
+  // Cross a full minute on the actual local package. The loopback
+  // observation profile has a separate hard deadline and cannot prove this.
+  const frame=workspace.frameLocator('iframe');
+  const byName=name=>frame.getByRole('button',{name,exact:true});
+  await byName('工作空间设置').click();
+  await byName('查找已知项目与聊天').click();
+  const input=frame.getByRole('searchbox',{name:'已知聊天查找输入',exact:true});
+  await input.click();
+  const first=await input.elementHandle(),start=performance.now();
+  let query='';
+  try{
+   for(let part=0;part<5;part++){
+    const wait=start+part*16250-performance.now();
+    if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+    const text=(part?' ':'')+'UI10 definitely absent query';
+    await page.keyboard.type(text);query+=text;
+    await frame.getByText('未找到已知记录。可以继续使用原生搜索。',{exact:true}).waitFor();
+    assert(await first.evaluate((n,q)=>n.isConnected&&n.getRootNode().activeElement===n&&
+     document.hasFocus()&&n.value===q&&n.selectionStart===q.length&&n.selectionEnd===q.length,query),
+     'Search lost its original input, value, focus or caret on part '+(part+1));
+    await preserved();
+    assert(await original.evaluate(n=>n.isConnected&&n===document.querySelector('#fixture-shell iframe')));
+   }
+  }finally{await first.dispose();}
+  report.sustained={elapsedMs:performance.now()-start,characters:query.length,segments:5};
+  assert(report.sustained.elapsedMs>=64000&&query.length===144);
+  await byName('关闭已知查找').click();
+  await workspace.getByRole('button',{name:'返回原生阅读'}).click();
+  await back.waitFor();await preserved();await back.click();await enter();
+  assert(await original.evaluate(n=>n.isConnected&&n===document.querySelector('#fixture-shell iframe')));
+  report.checks.push('minute-search-and-return');
  }
  await page.locator('#model').click();await page.waitForFunction(()=>modelClicks===1);
  await preserved();report.checks.push('original-model-first-click');

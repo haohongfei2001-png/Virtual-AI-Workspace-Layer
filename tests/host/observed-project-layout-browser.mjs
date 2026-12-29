@@ -7,13 +7,19 @@ const require=createRequire(new URL('../../extension/tooling/package.json',impor
 const plugins=baseline?[{name:'saved-baseline',setup(build){build.onLoad({filter:/src\/(host\/(chatgpt-adapter|chatgpt-observed-profile)|navigation\/mount-surface)\.mjs$/},args=>({contents:execFileSync('git',['show',`${baseline}:${args.path.slice(process.cwd().length+1)}`],{encoding:'utf8'}),loader:'js'}));}}]:[];
 const {outputFiles}=await require('esbuild').build({stdin:{contents:"export {createChatGPTAdapter} from './src/host/chatgpt-adapter.mjs';export {createURLPolicy} from './src/host/url-policy.mjs';export {CHATGPT_OBSERVED_PROFILE,waitForNativeLayout} from './src/host/chatgpt-observed-profile.mjs';export {createSurfaceController} from './src/host/surface-controller.mjs';export {createMountSurface} from './src/navigation/mount-surface.mjs';",resolveDir:process.cwd()},plugins,bundle:true,write:false,format:'iife',globalName:'projectModule'});
 const project='g-p-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',cid='33333333-3333-4333-8333-333333333333',url=`https://chatgpt.com/g/${project}/project`;
-const started=performance.now(),browser=await chromium.launch({headless:true,proxy:{server:'http://127.0.0.1:9',bypass:'127.0.0.1,localhost'}}),results=[];
+const started=performance.now(),browser=await chromium.launch({headless:true,executablePath:process.env.FREE_CHROME_EXECUTABLE,proxy:{server:'http://127.0.0.1:9',bypass:'127.0.0.1,localhost'}}),results=[];
 try{
  if(process.argv.includes('--project-flow-only')){
   const page=await browser.newPage({viewport:{width:1440,height:400}});
   await page.exposeFunction('resizeFixtureViewport',height=>page.setViewportSize({width:1440,height}));
   await page.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html',body:observedProjectHTML(project,cid)}):r.abort());
   await page.goto(url);await page.addScriptTag({content:outputFiles[0].text});
+  // This case checks independent withdrawal of two visible roles. The
+  // default project fixture has only one native section and must keep its
+  // navigation unmodified, as the unpartitioned cases below verify.
+  const {materializePartitionedSidebar}=await import('./fixtures/observed-host-replay.mjs');
+  const {default:partition}=await import('./fixtures/observed-sidebar-project-details-20261026.json',{with:{type:'json'}});
+  await page.evaluate(materializePartitionedSidebar,partition.sidebarStructure.rows);
   const checks=await page.evaluate(async()=>{
    const {createChatGPTAdapter,createURLPolicy,CHATGPT_OBSERVED_PROFILE:profile,createMountSurface}=projectModule;
    let surface;const adapter=createChatGPTAdapter({document,profile,urlPolicy:createURLPolicy({profile:{projectId:({container})=>/^g-p-[a-f0-9]{32}$/.test(container)?container:null}}),isOwnedMask:n=>surface?.isMasked(n)===true,isOwnedSurface:n=>surface?.isOwnedSurface(n)===true});
@@ -25,8 +31,15 @@ try{
    const handle=await surface.mount({binding},initial),frames=surface.frames(handle),before=port.scrollTop;
    const mutations=new MutationObserver(()=>{});mutations.observe(panel,{childList:true});
    const checks={flowAdmitted:!!initial.workspaceFlow};
+   const {scroll,project,recent}=window.partitionedFixture,placement=initial.sidebarPlacement;
+   checks.provedPartition=placement?.scrollPort===scroll&&placement.project===project&&placement.recent===recent&&
+    !!initial.sidebarRect&&!initial.historyMaskRoots.length&&initial.historySource===scroll;
+   const sidebar=frames.find(f=>f.role==='sidebar')?.frame,sidebarWindow=sidebar?.contentWindow;
+   const sameSidebar=()=>!!sidebarWindow&&sidebar.isConnected&&sidebar.contentWindow===sidebarWindow&&
+    surface.frames(handle).find(f=>f.role==='sidebar')?.frame===sidebar&&surface.visibility(handle).sidebar;
    const enter=()=>{const settle=surface.prepareWorkspace(handle);if(!settle)return false;const next=adapter.inspect();const ok=next.ok&&next.regionEpoch===initial.regionEpoch&&surface.refreshGeometry(handle,next)&&surface.showWorkspace(handle);settle(ok);return ok;};
    checks.explicitOverview=enter();
+   checks.sidebarShownAtEntry=sameSidebar();
    checks.ownInsertionDoesNotWithdraw=surface.surrenderChanged(mutations.takeRecords())===false&&surface.visibility(handle).workspace;
    const expanded=adapter.inspect(),written=port.scrollTop;
    checks.completeNativeScrollViewport=expanded.ok&&expanded.readingRect.height>=port.clientHeight-1&&expanded.readingRect.y===port.getBoundingClientRect().top;
@@ -51,8 +64,11 @@ try{
    surface.showReading(handle);checks.userScrollNotOverwritten=writes.length===0;delete port.scrollTop;
    port.style.scrollSnapType='y mandatory';checks.snapLayoutKeepsNative=adapter.inspect().workspaceFlow===null;port.style.scrollSnapType='';
    surface.refreshGeometry(handle,adapter.inspect());checks.reentryAfterNativeLayout=enter();
-   surface.surrenderChanged(mutations.takeRecords());panel.querySelector('[data-va-owned]').remove();
+   surface.surrenderChanged(mutations.takeRecords());
+   checks.bothRolesBeforeRemoval=surface.visibility(handle).workspace&&sameSidebar();
+   panel.querySelector('[data-va-owned]').remove();
    checks.hostSlotRemovalWithdrawsWorkspaceOnly=surface.surrenderChanged(mutations.takeRecords())===true&&!surface.visibility(handle).workspace&&surface.visibility(handle).sidebar;
+   checks.originalSidebarSurvives=sameSidebar()&&project.nextElementSibling===recent&&scroll.contains(project)&&!surface.isMasked(initial.history);
    surface.refreshGeometry(handle,adapter.inspect());checks.reentryAfterSlotRemoval=enter();
    const replacement=port.cloneNode(true);port.replaceWith(replacement);const detached=port.scrollTop;surface.showReading(handle);
    checks.detachedViewportNotRestored=port.scrollTop===detached&&!panel.querySelector('[data-va-owned]');

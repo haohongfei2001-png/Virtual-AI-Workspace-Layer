@@ -51,20 +51,22 @@ try{
   // and text overflow protection. No retries, no reduced proof threshold.
   const run=document.createElement('div');
   run.style.cssText='position:fixed;top:112px;left:300px';
-  run.innerHTML='<span>x</span>'.repeat(265);root.append(run);
+  run.innerHTML='<span>x</span>'.repeat(1033);root.append(run);
   out.contiguousLeavesAllowed=ok();
-  for(const index of [0,127,128,264]){
+  // A deadline refusal does not prove that the obstruction was found.
+  let rejectReason=null;args.onReject=stage=>rejectReason=stage;
+  for(const index of [0,127,128,264,1023,1024,1032]){
    const target=run.children[index];
    target.style.cssText='position:fixed;left:234px;top:14px;width:2px;height:2px;pointer-events:none';
-   out['leafBox'+index]=!ok();
+   rejectReason=null;out['leafBox'+index]=!ok()&&rejectReason==='reading-paint-overlap';
    target.style.cssText='position:fixed;left:234px;top:14px;width:0;height:0;font:2px monospace;overflow:visible';
-   out['leafText'+index]=!ok();
+   rejectReason=null;out['leafText'+index]=!ok()&&rejectReason==='reading-paint-overlap';
    target.style.cssText='';target.id='gap-paint-leaf';
    const rule=document.createElement('style');
    rule.textContent='#gap-paint-leaf::after{content:"x";position:fixed;left:234px;top:14px}';
-   document.head.append(rule);out['leafPseudo'+index]=!ok();rule.remove();target.removeAttribute('id');
+   document.head.append(rule);rejectReason=null;out['leafPseudo'+index]=!ok()&&rejectReason==='reading-paint-decoration';rule.remove();target.removeAttribute('id');
   }
-  run.after(obstacle);out.batchCannotSkipParentSibling=!ok();obstacle.remove();run.remove();
+  delete args.onReject;run.after(obstacle);out.batchCannotSkipParentSibling=!ok();obstacle.remove();run.remove();
   const many=document.createDocumentFragment();for(let i=0;i<3000;i++){const span=document.createElement('span');span.textContent='x';many.append(span);}q('#text').append(many);
   // More than the old element AND text-rectangle caps: complete proof passes,
   // but a tiny last descendant still blocks it (no early success/truncation).

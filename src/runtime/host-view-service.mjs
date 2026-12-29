@@ -14,7 +14,7 @@ import {projectFreeFrame,freeFrameRowDTO} from './free-frame-projection.mjs';
 import {withRequestDeadline} from '../data/request-deadline.mjs';
 /** One privileged replica per mount, shared by its two granted UI documents.
  * Preparation is polled in bounded RPCs; a pending read is never an empty view. */
-export function createHostViewService({ui,readService,workspaceRepository=null,prepareNavigation=null,readNativeManagement=null,openLocalData=null,registerCurrentNavigation=null,nativeCandidatesEnabled=false,nativeSelectionAvailable=true,presentSurface=null,nativeWritePending=()=>false,clock=()=>new Date().toISOString(),maxViews=32,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout}={}){
+export function createHostViewService({ui,readService,navigationURLPolicy=null,workspaceRepository=null,prepareNavigation=null,readNativeManagement=null,openLocalData=null,registerCurrentNavigation=null,nativeCandidatesEnabled=false,nativeSelectionAvailable=true,presentSurface=null,nativeWritePending=()=>false,clock=()=>new Date().toISOString(),maxViews=32,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout}={}){
  if(typeof nativeSelectionAvailable!=='boolean'||typeof nativeWritePending!=='function'||typeof ui?.withScope!=='function'||!readService||!Number.isInteger(maxViews)||maxViews<1||maxViews>128)throw Error('invalid-host-view-service');
  const views=new Map(),resumes=new Map(),readWindows=new Map();let stopped=false,refreshes=0,reads=0,scopeWork=0,deliverySequence=0,presentationSequence=0;const layoutWrites=new Map();
  // A cancelled owner refresh can settle before its underlying read does.
@@ -214,10 +214,11 @@ export function createHostViewService({ui,readService,workspaceRepository=null,p
    const locating=Object.hasOwn(message,'locateProjectId');if(locating)validateResumeQuery(message.query);
    const location=locating?locateFreeProject(current,{projectId:message.locateProjectId,segment:frameQuery.segment??0,limit:frameQuery.limit??24}):null;
    const effectiveQuery=location?{...message.query,offset:location.offset}:message.query;
-   const nativeUrl=context.parentFrame.actualURL,urlPolicy=createURLPolicy({origin:new URL(nativeUrl).origin}),route=urlPolicy.parse(nativeUrl);
+   const nativeUrl=context.parentFrame.actualURL,urlPolicy=context.scope.kind==='browser-local'&&navigationURLPolicy?navigationURLPolicy:createURLPolicy({origin:new URL(nativeUrl).origin}),route=urlPolicy.parse(nativeUrl);
    const selected=current.index.at(nativeUrl),ref=selected.ref??(route.kind==='conversation'?current.index.byId(route.conversationId):null);
    const routeProjects=['project','project-candidate'].includes(route.kind)?current.snapshot.groups.filter(group=>typeof group.nativeUrl==='string'&&urlPolicy.sameTarget(group.nativeUrl,nativeUrl)):[];
-   const currentProjectId=ref?.membership==='PROJECT'?ref.projectId:routeProjects.length===1?routeProjects[0].id:null;
+   const mismatchedContainer=context.scope.kind==='browser-local'&&route.kind==='conversation'&&route.containerHint&&route.containerHint!==ref?.projectId;
+   const currentProjectId=ref?.membership==='PROJECT'&&!mismatchedContainer?ref.projectId:routeProjects.length===1?routeProjects[0].id:null;
    const page=projectFreeFrame(current,{...frameQuery,...(location?{offset:location.offset}:{}),role:context.role},{currentProjectId});check();
    if(search!==undefined)page.search=projectFreeSearch(current,search);
    if(workingSet!==undefined)page.workingSet=projectFreeWorkingSet(current,workingSet);

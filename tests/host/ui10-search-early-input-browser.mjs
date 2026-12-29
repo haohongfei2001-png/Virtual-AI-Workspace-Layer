@@ -17,6 +17,23 @@ try{await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://12
    await page.waitForFunction(()=>earlyNav.roots().workspace.shadow.querySelector('.search-results')?.textContent.includes('未找到已知记录。'),null,{timeout:6000});
    const continuous=await page.evaluate(()=>({sameInput:continuousSearchInput===earlyNav.roots().workspace.shadow.querySelector('input'),connected:continuousSearchInput.isConnected,events:continuousSearchEvents,focused:continuousSearchInput.getRootNode().activeElement===continuousSearchInput,value:continuousSearchInput.value}));
    assert.deepEqual(continuous,{sameInput:true,connected:true,events:3,focused:true,value:'一次输入不得丢失abc'});report.checks.push({mode:'continuous-keyboard-owner-reply-per-input',...continuous});
+   const refreshed=await page.evaluate(async()=>{
+    const {ui10PopulatedProjection}=await import('/tests/host/ui10-populated-world.mjs');
+    const n=continuousSearchInput,shadow=earlyNav.roots().workspace.shadow,dto=ui10PopulatedProjection();
+    const member=dto.groups.items[0].lists.current.items[0];member.displayTitle='合成成员更新';dto.evidenceRevision=2;
+    dto.search={...earlyCalls.at(-1).search,items:[member],total:1,hasMore:false};
+    const unchanged=()=>n.isConnected&&shadow.querySelector('input')===n&&n.getRootNode().activeElement===n&&n.selectionStart===n.value.length&&n.selectionEnd===n.value.length;
+    earlyNav.updateFrameProjection(dto);
+    const updated=unchanged()&&shadow.querySelector('.search-results').textContent.includes(member.displayTitle);
+    const retired=shadow.querySelector('.search-results [data-ref-id]');
+    dto.search.items=[];dto.search.total=0;dto.evidenceRevision++;dto.groups.items[0].lists.current.items.shift();
+    earlyNav.updateFrameProjection(dto);
+    const withdrawn=unchanged()&&!!retired&&!retired.isConnected&&!shadow.querySelector('.search-results [data-ref-id]');
+    dto.viewSession={...dto.viewSession,policyRevision:dto.viewSession.policyRevision+1};dto.timePolicy.revision++;
+    earlyNav.updateFrameProjection(dto);
+    return {updated,withdrawn,boundary:!n.isConnected};
+   });
+   assert.deepEqual(refreshed,{updated:true,withdrawn:true,boundary:true});report.checks.push({mode:'continuous-keyboard-member-refresh',...refreshed});
   }await page.evaluate(()=>earlyNav.stop());
  }report.status='PASS_EARLY_INPUT_RENDERER_SUBCONTRACT_ONLY';
 }catch(e){report.status=browser?'FAIL_OR_BLOCKED':'NOT_RUN_BROWSER_STARTUP';report.error=e.stack;process.exitCode=1;if(page)try{report.diagnostics=await page.evaluate(()=>({calls:globalThis.earlyCalls,input:globalThis.earlyNav?.roots()?.workspace?.shadow.querySelector('input')?.value}));}catch{}}

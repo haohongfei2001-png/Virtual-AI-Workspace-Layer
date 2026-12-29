@@ -38,13 +38,16 @@ try{
  report.buildManifestHash=digest(join(candidate.unpacked,'build-manifest.json'));
  const jobs=[
   ['scroll-contract',['--test','tests/host/continuity-renewal.test.mjs']],
+  ['continuity-and-project-contract',['--test','tests/host/frame-query-continuity.test.mjs','tests/host/pane-membership-reach.test.mjs']],
   ['membership',['tests/host/membership-renewal-browser.mjs']],
+  ['project-reach',['tests/host/pane-membership-reach-browser.mjs']],
+  ['panel-cost',['tests/host/project-sidebar-proof-browser.mjs']],
   ['url-contract',['--test','tests/host/membership-renewal-url.test.mjs']],
   ['pane-sidebar',['tests/host/pane-sidebar-browser.mjs']],
   ['pane-home',['tests/host/pane-home-flow-browser.mjs']],
   ['pane-chat',['tests/host/pane-chat-browser.mjs']],
   ['continuity',['tests/host/continuity-renewal-browser.mjs']],
-  ['candidate',['tests/host/project-panel-slot-mv3.mjs',...(measure?['--measure-return']:[])]],
+  ['candidate',['tests/host/project-panel-slot-mv3.mjs','--sustained',...(measure?['--measure-return']:[])]],
   ...quick?[]:[
    ['header',['tests/host/reading-return-gap-browser.mjs']],
    ['diagnostic',['tests/host/project-wrapper-diagnostic-mv3.mjs']],
@@ -60,17 +63,26 @@ try{
   writeFileSync(log,(child.stdout??'')+'\n'+(child.stderr??'')+(child.error?.message??''));
   const row={name,elapsedMs:Date.now()-start,exit:child.status,log,passed:child.status===0};
   try{
-   if(!['scroll-contract','url-contract'].includes(name)){
+   if(!name.endsWith('-contract')){
     const summary=JSON.parse(child.stdout.trim().split('\n').at(-1));
     if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
+    else if(name==='project-reach')assert(summary.checks>=21&&summary.failed.length===0);
+    else if(name==='panel-cost'){
+     assert.equal(summary.status,'PASS');
+     const checks=Object.values(summary.checks);
+     assert(checks.length>=12&&checks.every(v=>v===true));
+    }
     else if(name==='continuity')assert(summary.nativeFocusPreserved&&summary.reloadScroll>0);
     else assert.equal(summary.status,name==='header'?'PASS_WEB_MECHANISM_ONLY':'PASS');
     if(name==='candidate'){
      assert.equal(summary.buildManifestHash,report.buildManifestHash);
+     assert.equal(child.status,0);
+     const run=JSON.parse(readFileSync(summary.report,'utf8'));
+     assert(run.checks.includes('minute-search-and-return')&&run.sustained.elapsedMs>=64000&&run.sustained.characters===144);
+     row.sustained=run.sustained;
      if(measure){
-      assert.equal(child.status,0);
-      const run=JSON.parse(readFileSync(summary.report,'utf8'));
       report.returnBudget=evaluateReturnBudget(run,report.buildManifestHash);
+      report.scheduling=run.scheduling;
       row.timingReport=summary.report;
       console.log(JSON.stringify({returnBudget:report.returnBudget}));
      }
