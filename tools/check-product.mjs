@@ -144,7 +144,7 @@ try{
  assert.equal(digest(candidate.archive),report.archiveSha256);
  assert.equal(packageHost(join(directory,'rebuild'),{browserLocal:true}).archiveSha256,report.archiveSha256,'Candidate changed while testing');
  assert(report.jobs.every(job=>job.passed),'One or more isolated checks failed');
- if(measure)assert(report.returnBudget?.passed,'Synthetic navigation p95 must be below 150 ms in both directions');
+ if(measure)assert(report.returnBudget?.passed,'Both directions require first hit p95 <= 50 ms and ready p95 <= 100 ms');
  report.status='ISOLATED_PASS';
 }catch(e){report.status='FAIL';report.error=e.message;process.exitCode=1;}
 finally{report.finished=new Date().toISOString();save();console.log(JSON.stringify({status:report.status,error:report.error,report:file,archiveSha256:report.archiveSha256}));}

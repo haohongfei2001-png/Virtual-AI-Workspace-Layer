@@ -9,7 +9,10 @@ test('observed profile is explicit and cannot replace default or invent authorit
  for(const value of [null,'unknown','chatgpt-context-unverified',{},true])assert.throws(()=>selectHostSurfaceProfile(value),/unsupported-host-surface-profile/);
  assert.equal(observed.liveVerified,false);assert.equal(observed.reconstruction,false);
  assert.equal(observed.currentBody,CHATGPT_SELECTION_CURRENT_BODY);
- assert.equal(observed.revision,13);
+ assert.equal(observed.revision,14);
+ for(const map of [observed.nativeLayout,observed.nativeHomeLayout]){
+  for(const [key,value] of Object.entries(map))assert(value.length>0&&value.length<=256,'adapter selector bound: '+key);
+ }
  assert.equal(observed.nativePaneFlow,'pane-v1');
  assert.equal(Object.hasOwn(LEGACY_SURFACE_PROFILE,'nativePaneFlow'),false);
  assert.equal(observed.projectListBoundary,'main[data-app-shell-main-surface] :is([data-app-shell-main-content-layout],[data-app-shell-main-pane]) [role="main"]:has(h1 > button):has([role="tabpanel"])');

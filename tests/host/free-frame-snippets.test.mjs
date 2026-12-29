@@ -16,7 +16,14 @@ test('local-only list disables native actions but keeps existing manual removal 
 test('native selection capability is a false-only restriction, not a renderer authorization',async()=>{
  for(const value of [true,'false',null,{}]){const f=fixture();f.set(()=>({...reply(),nativeSelectionAvailable:value}));await f.ui.open();assert.equal(f.button('保存当前选区').disabled,true);assert(f.button('重新加载'));assert(!f.text().includes('selected preview'));}
 });
-test('current locate and delete are siblings; cross conversation uses safe native link',async()=>{const f=fixture();f.set(()=>reply([item(),item('other',D)]));await f.ui.open();assert(f.button('定位片段'));const a=f.container.all().find(n=>n.tag==='a');assert.equal(a.attrs.href,`https://chatgpt.com/c/${D}`);assert.equal(a.attrs.target,'_blank');assert.equal(a.attrs.rel,'noopener noreferrer');assert.equal(a.children.length,0);f.set(()=>({ok:true}));f.button('定位片段').click();await tick();assert.equal(f.calls.at(-1).action,'locate');assert.equal(f.calls.at(-1).id,'s');});
+test('current locate and delete are siblings; cross conversation uses safe native link',async()=>{const f=fixture();f.set(()=>reply([item(),item('other',D)]));await f.ui.open();assert(f.button('定位片段'));const links=f.container.all().filter(n=>n.tag==='a');
+ assert.deepEqual(links.map(a=>a.attrs.href),[C,D].map(id=>'https://chatgpt.com/c/'+id));
+ for(const a of links){
+  assert.equal(a.attrs.target,'_blank');assert.equal(a.attrs.rel,'noopener noreferrer');
+  assert.deepEqual(a.children.map(n=>n.tag),['h3','p','span']);
+  assert.equal(a.children[1].textContent,'selected preview');assert(!a.all().some(n=>n.tag==='button'));
+ }
+ f.set(()=>({ok:true}));f.button('定位片段').click();await tick();assert.equal(f.calls.at(-1).action,'locate');assert.equal(f.calls.at(-1).id,'s');});
 test('no current conversation disables saving; unsafe URL and malformed preview refuse',async()=>{for(const bad of [false,true]){const f=fixture(null);f.set(()=>reply([{...item(),...(bad?{nativeUrl:'https://evil.test/c/'+C}:{preview:'x'.repeat(161)})}]));await f.ui.open();assert(f.button('保存当前选区').disabled);assert(f.button('重新加载'));assert(!f.container.all().some(n=>n.tag==='a'));}});
 test('pagination sends bounded offset and preserves current list on error',async()=>{const f=fixture();f.set(()=>reply(Array.from({length:12},(_,i)=>item('s'+i)),13));await f.ui.open();f.set(()=>({ok:false,reason:'SECRET'}));f.button('下一页').click();await tick();assert.equal(f.calls.at(-1).offset,12);assert(f.text().includes('Native title'));assert(!f.text().includes('SECRET'));assert(f.button('返回工作空间'));});
 test('pending mutations ignore repeated clicks; own notification reloads only after reply',async()=>{const f=fixture();await f.ui.open();let resolve;f.set(()=>new Promise(r=>resolve=r));const b=f.button('保存当前选区');b.click();b.click();f.ui.invalidate();f.ui.invalidate();assert.equal(f.calls.length,2);f.set(()=>reply());resolve({ok:true});await tick();assert.equal(f.calls.length,3);assert(f.button('定位片段'));});

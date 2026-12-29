@@ -19,10 +19,15 @@ const nativeFlowSeam=Object.freeze({version:'native-flow-seam-v1',rootSelectors:
  projectFlowContent+' > div > div:has(> form[data-chatgpt-composer])',
  projectFlowContent+' > div > div:has(> [role="tablist"])',
 ])});
+// A streamed home uses the thread-find editor inside its own grid row.
+// Require the complete row relationship. The suggestions, editor and native
+// controls are not part of the welcome row. Neither marker conveys authority.
+const homeForm='form[data-thread-find-composer][data-composer-placement=home]';
+const streamedEntry='main [data-anchor-first-row]>div>[data-streamed-home-composer] [data-home-feed-composer] ';
 // The observed Chinese desktop surface is a candidate, not an authority profile.
 // Unsupported membership/send/risk grammars stay absent; no synthetic NONE/ACK.
 export const CHATGPT_OBSERVED_PROFILE=Object.freeze({
- id:'chatgpt-zh-desktop-observed-20261018',revision:13,reconstruction:false,liveVerified:false,
+ id:'chatgpt-zh-desktop-observed-20261018',revision:14,reconstruction:false,liveVerified:false,
  memberAssociation:'route-linked-project-panel-v1',
  nativeProjectLayout:'panel-after-composer',
  nativeFlowSeam,nativePaneFlow:'pane-v1',
@@ -35,7 +40,7 @@ export const CHATGPT_OBSERVED_PROFILE=Object.freeze({
  controls:'a[href]',conversationControls:'a[href]',maxCandidates:256,
  currentBody:CHATGPT_SELECTION_CURRENT_BODY,
  // Positive draft/file guards only; this does not certify complete input risk.
- inputPresence:Object.freeze({formSelector:'form[data-chatgpt-composer]'}),
+ inputPresence:Object.freeze({formSelector:'form[data-chatgpt-composer],form[data-thread-find-composer]'}),
  // The return slot must already be a strict descendant of its titlebar.
  // Scope selection to that relation; unrelated native titlebars are not
  // candidates. Multiple slot-bearing titlebars still fail the unique check.
@@ -52,8 +57,8 @@ export const CHATGPT_OBSERVED_PROFILE=Object.freeze({
  // use the whole home main/scroll container: it also owns input and tools.
  nativeHomeLayout:Object.freeze({
   header:'[data-app-shell-titlebar]:has([data-app-shell-main-titlebar])',navigationSlot:'[data-app-shell-main-titlebar]',
-  reading:'main [role="main"] .home-composer-anchor, main [data-app-shell-main-pane] [role="main"] > div > div > div > div:has(h1):not(:has(form)):has(+ div form[data-chatgpt-composer])',
-  composer:'main form[data-chatgpt-composer][data-composer-placement="home"]',
+  reading:'main [role="main"] .home-composer-anchor, main [data-app-shell-main-pane] [role="main"] > div > div > div > div:has(h1):not(:has(form)):has(+ div form[data-chatgpt-composer],+ div '+homeForm+')',
+  composer:'main form[data-chatgpt-composer][data-composer-placement=home],'+streamedEntry+homeForm+':has([contenteditable=true][role=textbox])',
   historyList:'nav:not([data-app-navigation-rail]) [data-app-action-sidebar-section] > div > div[aria-hidden]:has([data-sidebar-chatgpt-conversation-key])',
   returnPlacement:'header-gap',returnHitRoot:':is([data-app-shell-main-content-layout],[data-app-shell-main-pane])',
   headerLayout:'transparent-containers',

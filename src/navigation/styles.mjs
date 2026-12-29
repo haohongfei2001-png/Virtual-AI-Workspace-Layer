@@ -137,6 +137,13 @@ export const css=`
   .working-set-row:has(.menu){z-index:4}
   .row-menu,.card-head>.menu{background:var(--popup,var(--surface,#fff));min-width:0;width:min(240px,100%);max-width:100%;padding:6px;border-radius:16px;overflow:auto;overscroll-behavior:contain;animation:vaiwl-menu-enter 165ms var(--card-motion)}
   .row-menu{top:100%;right:0}
+  .card:has(.menu){z-index:5}
+  .card-head:has(.menu){z-index:5;position:relative}
+  .card-head .menu button,.row-menu button{min-height:38px;padding:8px 11px;font-size:14px;border-radius:10px}
+  .menu-title{border-bottom:1px solid var(--line);margin-block-end:4px}
+  .card-head .menu button:active,.row-menu button:active{background:var(--vaiwl-row-current)}
+  .working-set-saved>.row{min-width:0}
+  .working-set-saved .square{flex-shrink:0}
   .menu-title{color:var(--muted,#646464);font-size:13px;line-height:1.5;max-height:94px;overflow:auto;overflow-wrap:anywhere;padding:7px 11px;white-space:normal}
   .menu button:focus-visible{outline-offset:-2px;background:var(--vaiwl-row-hover,#f4f4f4)}
   :is(.card,.children,.free-list) :is(.old,.more){display:flex;width:max-content;max-width:100%;height:auto;min-height:34px;margin:0;align-items:center;justify-content:flex-start;gap:5px;padding:0 10px;letter-spacing:0;font-variant-numeric:tabular-nums;font-size:calc(13px * var(--vaiwl-font-scale,1));font-weight:400;color:var(--muted,#646464)}
@@ -197,7 +204,7 @@ export const css=`
   }
 }
 :host([data-vaiwl-design="workspace-2026"][data-vaiwl-compact="false"]){--card-row:45px}
-@keyframes vaiwl-menu-enter{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+@keyframes vaiwl-menu-enter{from{opacity:.1}to{opacity:1}}
 
 `;
 

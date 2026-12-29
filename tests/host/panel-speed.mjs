@@ -13,6 +13,7 @@ export function checkCadence(samples,period){
  for(const [i,s] of samples.entries()){
   assert.equal(s.show,Boolean(i%2),'wrong control');
   assert.equal(s.index,i,'duplicate or out-of-order hit');
+  assert(s.settled!==false,'gesture '+i+' did not reach two stable frames before the next action');
   assert(Number.isFinite(s.at)&&s.frames>s.firstHitFrame&&s.firstHitFrame>=1);
   assert(s.ms>=s.firstHit&&s.firstHit>=s.firstFrame&&s.firstFrame>=0&&s.ms>0);
  }

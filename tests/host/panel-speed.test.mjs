@@ -21,3 +21,10 @@ test('missing, duplicate, out of order and malformed responses are failures',()=
   const a=make();change(a);assert.throws(()=>checkCadence(a,150));
  }
 });
+
+test('late animation frames cannot credit a subsequent return to the same screen',()=>{
+ const a=make();Object.assign(a[26],{settled:false,interrupted:true});
+ assert.throws(()=>checkCadence(a,150),/gesture 26 did not reach two stable frames/);
+ a[26].show=true;
+ assert.throws(()=>checkCadence(a,150),/wrong control/);
+});

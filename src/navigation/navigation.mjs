@@ -11,7 +11,7 @@ import { css } from './styles.mjs';
 const frameGroups=dto=>[...(dto.currentProject?[dto.currentProject]:[]),...dto.groups.items];
 function node(doc,tag,attrs={},text=''){const n=doc.createElement(tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);n.textContent=text;return n;}
 /** Navigation owns only its roots and reversible view masking; never renders chat/composer. */
-export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage=null, onViewChange=()=>{},onFrameRendered=()=>{},onSidebarLayout=()=>{},onSidebarReveal=()=>{},onSidebarRestore=()=>{},onCurrentWorkspaceEntry=()=>{},onCalibrationEntry=()=>{},surface=null,onPresentationRequest=()=>{},onDispatch=null,onNativeInteractionStart=null,onProjectionRequest=null,onHorizonRequest=null,onCompactRowsRequest=null,onWorkingSetRequest=null,onRecoveryRequest=null,onBackupRequest=null,onLocalDataRequest=null,onSnippetsRequest=null,onSnippetLocateRequest=null,onUndoTimePolicyRequest=null}) {
+export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage=null, onViewChange=()=>{},onFrameRendered=()=>{},onSidebarLayout=()=>{},onSidebarReveal=()=>{},onSidebarRestore=()=>{},onCurrentWorkspaceEntry=()=>{},onCalibrationEntry=()=>{},surface=null,onPresentationRequest=()=>{},onDispatch=null,onNativeInteractionStart=null,onProjectionRequest=null,onHorizonRequest=null,onCompactRowsRequest=null,onWorkingSetRequest=null,onRecoveryRequest=null,onBackupRequest=null,onLocalDataRequest=null,onSnippetsRequest=null,onSnippetLocateRequest=null,onUndoTimePolicyRequest=null,returnToOverview=surface?.design==='workspace-2026'}) {
   const refined=surface?.design==='workspace-2026';
   const chromeUI=refined?surface.tools(doc,()=>{
     sidebarDirty=true;
@@ -216,9 +216,13 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   const restoreFocus=()=>{const f=lastNativeFocus;if(f?.node.isConnected){f.node.focus({preventScroll:true});if(typeof f.start==='number'&&f.node.setSelectionRange)f.node.setSelectionRange(f.start,f.end);}};
   // Root membership applies to every action, including menus and pagination.
   // The native return button is persistent across views; do not bind it to one view.
-  const ownsButton=control=>!stopped&&!!snapshot&&(control===roots?.back&&control.isConnected!==false||[roots?.sidebar,roots?.workspace].some(pane=>pane?.n.isConnected!==false&&[...(pane?.shadow.querySelectorAll('button')??[])].includes(control)));
+  function belongsToPane(pane,control){
+    if(!pane?.shadow||pane.n.isConnected===false)return false;
+    return control.getRootNode?control.getRootNode()===pane.shadow:[...pane.shadow.querySelectorAll('button')].includes(control);
+  }
+  const ownsButton=control=>!stopped&&!!snapshot&&(control===roots?.back&&control.isConnected!==false||belongsToPane(roots?.workspace,control)||belongsToPane(roots?.sidebar,control));
   const button=(label,fn,text='',cls='square',isCurrent=null)=>{const b=node(doc,'button',{type:'button','aria-label':label,title:label,class:cls},text);b.dataset.focusKey=label;b.addEventListener('click',event=>{if(!ownsButton(b)||isCurrent&&!isCurrent())return;advanceNavigationIntent();fn(event);});return b;};
-  const currentProjectControl=(control,ownerView,role)=>!stopped&&view===ownerView&&[...(roots?.[role]?.shadow.querySelectorAll('button')??[])].includes(control);
+  const currentProjectControl=(control,ownerView,role)=>!stopped&&view===ownerView&&belongsToPane(roots?.[role],control);
   function own(tag='div'){const n=node(doc,tag,{'data-vaiwl-owned':token});const shadow=n.attachShadow({mode:'open'});shadow.append(node(doc,'style',{},css));chromeUI?.attach(n);return {n,shadow};}
   function restoreMask(){if(!mask)return;for(const[name,prior,expected]of mask.attrs){if(mask.node.getAttribute(name)===expected){if(prior===null)mask.node.removeAttribute(name);else mask.node.setAttribute(name,prior);}}mask=null;}
   function setMask(n,enabled){if(!enabled){restoreMask();return;}if(mask?.node===n)return;restoreMask();const attrs=[['data-vaiwl-mask',n.getAttribute('data-vaiwl-mask'),token],['inert',n.getAttribute('inert'),'']];for(const[k,,v]of attrs)n.setAttribute(k,v);mask={node:n,attrs};}
@@ -584,6 +588,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   function projectCreateEntry(group){
     const a=node(doc,'a',{class:'square project-create','aria-label':'打开项目以新建聊天 '+group.name,title:'打开原生项目后，继续使用原生控件新建聊天'},'+');if(refined)a.innerHTML=projectIcon('plus');bindPlannedLink(a,{...group,displayTitle:group.name},'project',true);a.dataset.focusKey='project-create:'+group.id;return a;
   }
+  const backIcon='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>';
   const windowGlyph=node(doc,'span',{class:'window-glyph','aria-hidden':'true'});windowGlyph.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 5h16v12H9l-5 4z"/></svg>';
   function appendFreshness(parent,value){if(value.freshness==='last-known'||value.membershipFreshness==='last-known'){parent.setAttribute('data-freshness','last-known');parent.setAttribute('aria-description','此前已知的信息，将随正常使用更新。');parent.setAttribute('title',[(parent.getAttribute('title')??''),'此前已知的信息，将随正常使用更新。'].filter(Boolean).join(' — '));}}
   function row(ref,context=''){const a=node(doc,'a',{class:'row','data-ref-id':ref.id,title:ref.displayTitle});const text=node(doc,'span',{class:'window-title'},ref.displayTitle??ref.nativeTitle);if(!refined||!context.startsWith('home:')&&!context.startsWith('side:'))a.append(windowGlyph.cloneNode(true));a.append(text);appendFreshness(a,ref);a.dataset.focusKey='ref:'+context+':'+ref.id;if(frameProjection?frameProjection.current?.refId===ref.id:(index?.matches(ref.nativeUrl,adapter.currentURL())??adapter.isCurrent(ref.nativeUrl)))a.setAttribute('aria-current','page');if(ref.available===false)a.setAttribute('aria-disabled','true');if(framed)bindPlannedLink(a,ref);else{const href=adapter.nativeHref?.(ref.nativeUrl);if(href)a.setAttribute('href',href);else a.setAttribute('aria-disabled','true');a.addEventListener('click',e=>{if(!href){e.preventDefault();return;}openRef(ref,e);});}return workingSetRow(a,ref,context);}
@@ -829,7 +834,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   }
   function closeFrameSearch(){remember();searchQuery=null;searchTheme=null;frameSearchWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
   function requestFrameWorkingSet(offset=0){frameWorkingSetOffset=offset;frameWorkingSetWaiting=true;requestFrame({workingSet:{offset,limit:24}});}
-  function closeFrameWorkingSet(){view.worksetOpen=false;frameWorkingSetWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
+  function closeFrameWorkingSet(){remember();view.worksetOpen=false;frameWorkingSetWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
   function frameRows(groupId,list){const selected=frameProjection.selection;if(selected&&selected.groupId===groupId&&selected.list===list)return selected;return groupId===null?frameProjection.entries[list]:frameGroups(frameProjection).find(g=>g.id===groupId)?.lists[list];}
   // A successful byte-limited response establishes only a presentation cap.
   // Keep one context-bound cap in RAM; it conveys no inventory or authority.
@@ -1062,7 +1067,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   function closeMenu(focus=true){if(!menu)return;const prior=menu;menu=null;prior.n.remove();prior.trigger.setAttribute('aria-expanded','false');doc.removeEventListener('pointerdown',prior.outside,true);if(focus&&prior.trigger.isConnected)prior.trigger.focus({preventScroll:true});}
   function themeActions(g,head){const trigger=graphic(button((free()?'项目操作 ':'主题操作 ')+g.name,()=>{
       if(menu?.trigger===trigger){closeMenu();return;}closeMenu(false);const popup=node(doc,'div',{class:'menu',role:'menu','aria-label':(free()?'项目操作 ':'主题操作 ')+g.name});
-      const item=(label,fn)=>{const b=button(label,()=>{closeMenu(false);fn();},label,'');b.setAttribute('role','menuitem');popup.append(b);};
+      const item=(label,fn)=>{const b=button(label,()=>{if(menu?.n!==popup)return;closeMenu(false);fn();},label,'');b.setAttribute('role','menuitem');popup.append(b);};
       if(refined)popup.append(node(doc,'div',{class:'menu-title'},g.name));
       if(onManage&&!free())item('编辑主题',()=>onManage({workspaceId:g.id}));item(free()?'查找此项目':'查找此主题',()=>findKnown(g.id));if(refined)item('编辑工作集',()=>openProjectSet(g));
       // Tab exits the menu: backward to its trigger, forward to the next control.
@@ -1081,7 +1086,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   }
   function applyOwnedFocus(f){
     if(!f||framed&&doc.hasFocus?.()===false)return false;
-    const key=f.key==='关闭设置'&&!settingsOpen?'workspace-settings':f.key,shadow=f.root.shadow;
+    const key=f.key==='关闭设置'&&!settingsOpen&&!refined?'workspace-settings':f.key,shadow=f.root.shadow;
     const n=[...shadow.querySelectorAll('[data-focus-key]')].find(n=>n.dataset.focusKey===key);
     // A retained key (or the history fallback) may now be disabled. Browser
     // focus() silently ignores that element, so confirm focus before returning.
@@ -1197,7 +1202,11 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(frameProjection&&workingSetError)page.append(node(doc,'p',{role:'alert'},workingSetError));
     if(frameProjection&&searchQuery!==null){
       const section=node(doc,'section',{class:'search'}),top=node(doc,'div',{class:'search-top'}),title=node(doc,'strong');
-      top.append(title,graphic(button(free()?'关闭已知查找':'关闭派生查找',closeFrameSearch),'close'));section.append(top);
+      const close=graphic(button(free()?'关闭已知查找':'关闭派生查找',closeFrameSearch),'close');
+      const flowHead=refined?node(doc,'div',{class:'flow-head'}):section;
+      if(refined){section.append(flowHead);close.innerHTML=backIcon;close.title='返回工作空间';top.append(close,title);}
+      else top.append(title,close);
+      flowHead.append(top);
       const input=node(doc,'input',{'aria-label':'已知聊天查找输入',placeholder:'输入项目、聊天名称或已保存片段','data-focus-key':'search-input',type:'search',maxlength:'200'});input.value=searchQuery;
       const results=node(doc,'div',{class:'search-results'}),loading=node(doc,'p',{role:'status'},'正在查找已知记录…');
       results.addEventListener('click',event=>rememberSearchHit(event,page,results),true);
@@ -1220,7 +1229,8 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
         event.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
       });
       const display=()=>{
-        const label=groups.find(g=>g.id===searchTheme)?.name??'查找已知项目与聊天';
+        const name=groups.find(g=>g.id===searchTheme)?.name;
+        const label=refined?(name?'在「'+name+'」中查找':'查找工作空间'):name??'查找已知项目与聊天';
         if(title.title!==label)title.textContent=title.title=label;
         const found=frameProjection.search;
         if(frameSearchWaiting||!found||found.query!==searchQuery||found.projectId!==searchTheme||found.offset!==frameSearchOffset){
@@ -1265,11 +1275,17 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
         try{if(!event?.isComposing&&!composing)commitSearch();}
         finally{endSearchEdit();}
       };
-      section.append(input,node(doc,'p',{},'仅查找已知项目、聊天与已保存片段。更多记录请使用 ChatGPT 搜索聊天。'),results);display();page.append(section);
+      flowHead.append(input,node(doc,'p',{},refined?'查找已知项目、聊天与已保存片段':'仅查找已知项目、聊天与已保存片段。更多记录请使用 ChatGPT 搜索聊天。'));
+      section.append(results);display();page.append(section);
       frameSearchPaint={page,input,display,context:searchContext(frameProjection)};
     }else if(frameProjection&&view.worksetOpen){
       const section=node(doc,'section',{class:'search working-set','aria-label':'当前工作集'}),found=frameProjection.workingSet;
-      section.append(node(doc,'strong',{},'当前工作集'),button('返回工作空间',closeFrameWorkingSet,'返回工作空间','more'),node(doc,'p',{},'按已保存的人工顺序显示聊天引用。草稿由原生页面保留。'));
+      if(refined){
+        const head=node(doc,'div',{class:'flow-head'}),bar=node(doc,'div',{class:'search-top'}),back=button('返回工作空间',closeFrameWorkingSet);
+        back.innerHTML=backIcon;
+        bar.append(back,node(doc,'strong',{},'当前工作集'));head.append(bar);section.append(head);
+        section.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing&&!composing&&!menu&&roots.workspace.scroller===page){e.preventDefault();closeFrameWorkingSet();}});
+      }else section.append(node(doc,'strong',{},'当前工作集'),button('返回工作空间',closeFrameWorkingSet,'返回工作空间','more'),node(doc,'p',{},'按已保存的人工顺序显示聊天引用。草稿由原生页面保留。'));
       if(frameWorkingSetWaiting||!found||found.offset!==frameWorkingSetOffset){section.append(node(doc,'p',{role:'status'},'正在读取当前工作集…'));frameListPager(section,'workingSet',found,true);}
       else{
         for(const ref of found.items){const link=row(ref,'workset');if(ref.id===found.currentRefId)(link.querySelector('a')??link).setAttribute('data-working-set-current','true');section.append(link);}
@@ -1518,7 +1534,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     advanceNavigationIntent(true,true);
     // The four-grid control returns to the overview. A visibility hint alone
     // does not call this method and cannot close the current presentation.
-    const overview=surface.role==='workspace'&&(view.worksetOpen||searchQuery!==null);
+    const overview=returnToOverview&&surface.role==='workspace'&&(view.worksetOpen||searchQuery!==null);
     if(overview)remember();
     view.mode='workspace';
     if(overview){

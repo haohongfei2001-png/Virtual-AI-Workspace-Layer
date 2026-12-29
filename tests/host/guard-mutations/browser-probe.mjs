@@ -60,7 +60,7 @@ try{
     report.observation=await page.evaluate(()=>{const n=document.querySelector('#guard-native-reading-link');n.focus();const focused=document.activeElement===n;const nav=document.querySelector('#list a');nav.focus();return {focused,visibility:getComputedStyle(n).visibility,interactivity:getComputedStyle(n).interactivity,nativeInert:n.closest('[inert]')!==null,nativeNavigationReachable:document.activeElement===nav};});
     report.phase='target';assert.equal(report.observation.focused,false,'UI-06 concealed native reading must not accept focus behind the workspace');assert.equal(report.observation.nativeInert,false,'no HTML inert mutation');assert.equal(report.observation.nativeNavigationReachable,true,'UI-06 preserved native NAV remains reachable');
    }else if(id==='async-default'){
-    const unknown=frame.getByRole('button',{name:'其他已知聊天',exact:true});await unknown.waitFor();if(await unknown.getAttribute('aria-expanded')==='false')await unknown.click();
+    const unknown=frame.getByRole('button',{name:'归属待确认',exact:true});await unknown.waitFor();if(await unknown.getAttribute('aria-expanded')==='false')await unknown.click();
     const link=frame.locator('a[data-native-plan-control][data-ref-id="44444444-4444-4444-8444-444444444444"]').first();await link.waitFor({timeout:10000});await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await page.waitForTimeout(200);
     await link.click();const until=Date.now()+5000;while(!observations.length&&Date.now()<until)await new Promise(r=>setTimeout(r,20));
     if(!observations.length)throw Error('missing-browser-click-observation');report.observation=observations;

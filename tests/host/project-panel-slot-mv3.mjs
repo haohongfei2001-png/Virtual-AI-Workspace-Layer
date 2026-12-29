@@ -128,7 +128,15 @@ try{
     if(!['返回工作空间','返回原生阅读'].includes(name))return;
     const index=gestureIndex++,start=performance.now(),show=name==='返回工作空间';
     let ready=false,firstFrame=null,firstHit=null,firstHitFrame=null,frames=0;
+    // Reserve the click's slot at dispatch. A late rAF must never certify a
+    // later visit to the same view or get counted as another button press.
+    const sample={index,at:start,show,settled:false};
+    turnSamples.push(sample);
     const measure=()=>{
+     if(gestureIndex!==index+1){
+      Object.assign(sample,{interrupted:true,firstFrame,firstHit,firstHitFrame,frames});
+      return;
+     }
      frames++;
      const board=document.querySelector('#fixture-shell > [data-va-owned][id$="_workspace"]');
      const n=show?board?.querySelector('iframe'):document.querySelector('button[aria-label="返回工作空间"]');
@@ -139,15 +147,15 @@ try{
        document.querySelector('#project-panel').checkVisibility({checkVisibilityCSS:true})!==show;
      firstFrame??=now-start;
      if(correct&&firstHitFrame===null){firstHit=now-start;firstHitFrame=frames;}
-     if(ready&&correct)turnSamples.push({index,at:start,show,ms:now-start,firstFrame,firstHit,firstHitFrame,frames});
+     if(ready&&correct)Object.assign(sample,{settled:true,ms:now-start,firstFrame,firstHit,firstHitFrame,frames});
      else if(now-start<3000){ready=correct;requestAnimationFrame(measure);}
     };
     requestAnimationFrame(measure);
    },true);
   });
   for(let round=0;round<20;round++){
-   await close.click();await page.waitForFunction(n=>turnSamples.length===n,round*2+1);
-   await back.click();await page.waitForFunction(n=>turnSamples.length===n,round*2+2);
+   await close.click();await page.waitForFunction(n=>turnSamples.length===n&&turnSamples[n-1].settled,round*2+1);
+   await back.click();await page.waitForFunction(n=>turnSamples.length===n&&turnSamples[n-1].settled,round*2+2);
    await preserved();
    assert(await original.evaluate(n=>n.isConnected&&n===document.querySelector('#fixture-shell iframe')));
   }
@@ -194,11 +202,16 @@ try{
   await frame.getByRole('menuitem',{name:'编辑工作集',exact:true}).click();
   const editor=frame.getByRole('dialog',{name:'编辑工作集'});
   const check=editor.getByRole('checkbox').first();
-  await check.check();await editor.getByRole('searchbox').fill('absent-zzzz');
+  await check.check();
+  const picked=tool('仅看已选');
+  await picked.click();assert.equal(await editor.getByRole('checkbox').count(),1);
+  assert.equal(await check.isChecked(),true);await picked.click();
+  await editor.getByRole('searchbox').fill('absent-zzzz');
   assert.equal(await editor.getByRole('checkbox').count(),0);
   await page.keyboard.press('Escape');
   if(await editor.isVisible())await page.keyboard.press('Escape');
   await editor.waitFor({state:'hidden'});
+  assert(await card.locator('.card-actions').evaluate(n=>n===n.getRootNode().activeElement));
   await preserved();
   report.checks.push('workspace-design-and-controls');
   await card.locator('.card-head').hover();await card.locator('.card-actions').click();

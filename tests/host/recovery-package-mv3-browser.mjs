@@ -64,9 +64,17 @@ async function openDocument(){
  const target=await context.newPage();target.on('pageerror',error=>report.errors.push(error.message));await target.goto(server.url);await ready(target);
  return {page:target,frame:await unlock(target)};
 }
+const entryName=local?'工作空间菜单':'工作空间设置';
+async function localData(frame){
+ if(!local)return;
+ await frame.getByRole('button',{name:'工作空间设置',exact:true}).click();
+ await frame.getByRole('button',{name:'本地数据',exact:true}).click();
+}
 async function settingsAction(frame,label){
- const button=frame.getByRole('button',{name:'工作空间设置',exact:true});
+ const button=frame.getByRole('button',{name:entryName,exact:true});
  await button.waitFor({timeout:15000});if(await button.getAttribute('aria-expanded')!=='true')await button.click();
+ if(label==='查找已知项目与聊天'){if(local)label='查找工作空间';}
+ else await localData(frame);
  await frame.getByRole('button',{name:label,exact:true}).click();
 }
 async function openRecovery(frame){await settingsAction(frame,'本地数据恢复');await frame.getByRole('region',{name:'本地数据恢复',exact:true}).waitFor({timeout:10000});}
@@ -105,7 +113,7 @@ try{
  report.workerNetworkBlocked=await worker.evaluate(async()=>{try{await fetch('https://example.invalid/',{signal:AbortSignal.timeout(1500)});return false;}catch{return true;}});assert.equal(report.workerNetworkBlocked,true);
  probe=await context.newPage();await probe.goto('chrome-extension://'+id+'/status.html');
  ({page,frame:workspace}=await openDocument());report.viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));report.viewports=[report.viewport];
- await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});
+ await workspace.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});
  scope=await probe.evaluate(async local=>{
   const {normalizedScope}=await import(chrome.runtime.getURL('src/b1/identity.mjs'));
   if(local){const descriptor=(await chrome.storage.local.get('vaiwl-browser-local-personal-v1'))['vaiwl-browser-local-personal-v1'];return normalizedScope({kind:'browser-local',storage:'personal',spaceId:descriptor?.spaceId});}
@@ -122,7 +130,7 @@ try{
  const empty=await store('read');await settingsAction(workspace,'备份与导入');
  await workspace.getByLabel('选择备份 JSON 文件',{exact:true}).setInputFiles({name:'recovery-synthetic-human-assets.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(j4AssetBackup(scope,server.origin)))});
  await workspace.getByText('请核对摘要。只有点击“确认恢复”才会修改本地人工资产。',{exact:true}).waitFor({timeout:10000});assert.equal((await store('read')).pro,empty.pro);
- await workspace.getByRole('button',{name:'确认恢复',exact:true}).click();await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});
+ await workspace.getByRole('button',{name:'确认恢复',exact:true}).click();await workspace.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});
  const initial=await store('seed');assert.equal(initial.title,'SYNTHETIC_PRO_KEEP');for(const count of Object.values(initial.counts))assert(count>0);report.manualAssetCounts=initial.counts;
  await page.getByRole('button',{name:'返回原生阅读',exact:true}).click();await page.locator('textarea').fill('RECOVERY_NATIVE_UNSENT_DRAFT');
  await page.evaluate(()=>{globalThis.recoveryOriginalEditor=document.querySelector('textarea');recoveryOriginalEditor.setSelectionRange(2,7);});await draft();
@@ -131,17 +139,17 @@ try{
  assert.equal(await workspace.getByRole('heading',{name:'恢复本地工作空间',exact:true}).evaluate(node=>node.getRootNode().activeElement===node),true);
  assert.equal(await workspace.getByText('未发现损坏。',{exact:true}).count(),3);assert.deepEqual((await store('read')).stores,before.stores);await draft();await screenshot('healthy-readonly');
  report.results.push({name:'healthy-recovery-status-is-readonly-across-all-IDB-stores',status:'PASS'});
- await workspace.getByRole('button',{name:'返回工作空间',exact:true}).click();await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});
+ await workspace.getByRole('button',{name:'返回工作空间',exact:true}).click();await workspace.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});
  // Establish the real search origin before damage. Returning from the peer
  // legitimately performs a guarded foreground read and can open recovery
  // before a retired settings button could be clicked.
  await settingsAction(workspace,'查找已知项目与聊天');await workspace.getByRole('button',{name:'关闭已知查找',exact:true}).waitFor({timeout:10000});
  // A second real granted workspace replaces the obsolete mandatory sidebar.
  // Its independently issued plan must be invalidated after the first UI repairs.
- const opened=await openDocument();peer=opened.page;const peerFrame=opened.frame;await peerFrame.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});
+ const opened=await openDocument();peer=opened.page;const peerFrame=opened.frame;await peerFrame.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});
  await openRecovery(peerFrame);await peerFrame.getByText('选择需要修复的本地记录。',{exact:true}).waitFor({timeout:10000});
  assert.equal(await peerFrame.getByText('未发现损坏。',{exact:true}).count(),3);
- await peerFrame.getByRole('button',{name:'返回工作空间',exact:true}).click();await peerFrame.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});
+ await peerFrame.getByRole('button',{name:'返回工作空间',exact:true}).click();await peerFrame.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});
  const known=await store('facts');assert(Object.keys(known.native.refs).length>0);const damaged=await store('damage');
  await openRecovery(peerFrame);await peerFrame.getByRole('button',{name:'修复项目与聊天索引',exact:true}).waitFor({timeout:15000});
  await page.bringToFront();
@@ -174,7 +182,7 @@ try{
  const stale=await workspace.evaluate(()=>globalThis.testLastRepair);assert(stale);await page.close();const settled=await store('read');const rejected=await probe.evaluate(packet=>chrome.runtime.sendMessage(packet),stale);
  assert.equal(rejected.ok,false);assert.deepEqual((await store('read')).stores,settled.stores);
  report.results.push({name:'closed-parent-old-repair-packet-from-unpaired-extension-page-cannot-write',status:'PASS',parentCloseCausality:'NOT_ESTABLISHED_CONSUMED_PLAN_AND_DIFFERENT_SENDER',inFlightAbort:'Separate original-sender queued transaction probe below.'});
- ({page,frame:workspace}=await openDocument());await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});
+ ({page,frame:workspace}=await openDocument());await workspace.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});
  await store('damage');await openRecovery(workspace);await workspace.getByRole('button',{name:'修复项目与聊天索引',exact:true}).waitFor({timeout:15000});
  const currentWorker=context.serviceWorkers().find(value=>value.url().startsWith('chrome-extension://'+id+'/'));assert(currentWorker);
  const withdrawal=await verifyRecoveryParentClose({page,frame:workspace,probe,worker:currentWorker,readStores:()=>store('read')});

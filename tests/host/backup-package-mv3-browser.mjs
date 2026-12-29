@@ -41,9 +41,15 @@ async function store(change){return probe.evaluate(async({scope,change,ref})=>{
   return {stores,identities:state.identities,manualWithoutSnippets:digest({identities:state.identities,workspaces:state.workspaces,placements:state.placements,workingSet:state.preferences.workingSet??null,refs:state.refs}),manual:digest({identities:state.identities,workspaces:state.workspaces,placements:state.placements,workingSet:state.preferences.workingSet??null,savedSnippets:state.preferences.savedSnippets??null,refs:state.refs}),counts:{identities:Object.keys(state.identities).length,workspaces:Object.keys(state.workspaces).length,placements:Object.keys(state.placements).length,workingSet:state.preferences.workingSet?.value?.refs?.length??0,snippets:state.preferences.savedSnippets?.value?.length??0,humanRefs:state.refs[ref]?1:0},title:state.identities[ref]?.title??null};
  }finally{base.close();}
 },{scope,change,ref:J4_REF});}
-async function openBackup(){const settings=workspace.getByRole('button',{name:'工作空间设置',exact:true});if(await settings.getAttribute('aria-expanded')!=='true')await settings.click();await workspace.getByRole('button',{name:'备份与导入',exact:true}).click();await workspace.getByLabel('选择备份 JSON 文件',{exact:true}).waitFor();}
+const entryName=local?'工作空间菜单':'工作空间设置';
+async function localData(frame){
+ if(!local)return;
+ await frame.getByRole('button',{name:'工作空间设置',exact:true}).click();
+ await frame.getByRole('button',{name:'本地数据',exact:true}).click();
+}
+async function openBackup(){const settings=workspace.getByRole('button',{name:entryName,exact:true});if(await settings.getAttribute('aria-expanded')!=='true')await settings.click();await localData(workspace);await workspace.getByRole('button',{name:'备份与导入',exact:true}).click();await workspace.getByLabel('选择备份 JSON 文件',{exact:true}).waitFor();}
 async function preview(bundle,name){await workspace.getByLabel('选择备份 JSON 文件',{exact:true}).setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bundle))});await workspace.getByText('请核对摘要。只有点击“确认恢复”才会修改本地人工资产。',{exact:true}).waitFor();}
-async function confirmRestore(){await workspace.getByRole('button',{name:'确认恢复',exact:true}).click();await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor();await workspace.waitForFunction(()=>{const visit=root=>{for(const n of root.querySelectorAll('*'))if(n.shadowRoot){if(n.shadowRoot.activeElement?.classList.contains('workspace'))return true;if(visit(n.shadowRoot))return true;}return false;};return visit(document);});}
+async function confirmRestore(){await workspace.getByRole('button',{name:'确认恢复',exact:true}).click();await workspace.getByRole('button',{name:entryName,exact:true}).waitFor();await workspace.waitForFunction(()=>{const visit=root=>{for(const n of root.querySelectorAll('*'))if(n.shadowRoot){if(n.shadowRoot.activeElement?.classList.contains('workspace'))return true;if(visit(n.shadowRoot))return true;}return false;};return visit(document);});}
 async function screenshot(name){const path=join(dir,name+'.png');await page.screenshot({path});report.screenshots.push({name,path});}
 try{
  server=await fixture();guard=await createHistoricalNetworkGuard({fixtureOrigin:server.origin});
@@ -57,12 +63,14 @@ try{
  page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));await page.goto(server.url);
  const ready=async()=>{
   await page.waitForFunction(id=>{const nodes=[...document.querySelectorAll('iframe')].filter(n=>n.src==='chrome-extension://'+id+'/workspace.html'),n=nodes[0],r=n?.getBoundingClientRect();return nodes.length===1&&n.parentElement.hasAttribute('data-va-owned')&&!n.parentElement.hasAttribute('popover')&&r.width>160&&r.height>96&&getComputedStyle(n).visibility==='visible';},id,{timeout:15000});
-  const frame=page.frames().find(f=>f.url()==='chrome-extension://'+id+'/workspace.html');await frame.getByRole('button',{name:'工作空间设置',exact:true}).waitFor({timeout:15000});return frame;
+  const frame=page.frames().find(f=>f.url()==='chrome-extension://'+id+'/workspace.html');await frame.getByRole('button',{name:entryName,exact:true}).waitFor({timeout:15000});return frame;
  };
  workspace=await ready();probe=await context.newPage();await probe.goto('chrome-extension://'+id+'/status.html');await page.bringToFront();
  if(local){
-  await workspace.getByRole('button',{name:'工作空间设置',exact:true}).click();
-  for(const name of ['已保存片段','备份与导入','本地数据恢复'])assert.equal(await workspace.getByRole('button',{name,exact:true}).isDisabled(),true);
+  await workspace.getByRole('button',{name:entryName,exact:true}).click();
+  assert.equal(await workspace.getByRole('button',{name:'已保存片段',exact:true}).isDisabled(),true);
+  await localData(workspace);
+  for(const name of ['备份与导入','本地数据恢复'])assert.equal(await workspace.getByRole('button',{name,exact:true}).isDisabled(),true);
   await workspace.getByText('请在浏览器工具栏打开 VAIWL，确认本地空间后再管理片段、备份或恢复。',{exact:true}).waitFor();
   assert.equal(await workspace.getByLabel('选择备份 JSON 文件',{exact:true}).count(),0);assert.deepEqual(await probe.evaluate(()=>indexedDB.databases()),[]);await screenshot('unconfirmed-local-asset-guidance');
   report.unconfirmedLocalSpace={disabledAssetControls:3,persistentDatabases:0,backupInputAbsent:true};
@@ -92,10 +100,10 @@ try{
  }
  assert.equal(server.snapshot().actions['send-intent']??0,0);assert.equal(server.snapshot().actions['create-project']??0,0);if(local)assert.equal(requests.filter(p=>p.startsWith('/backend-api/')||p.startsWith('/api/')).length,0);
  if(local){
-  await workspace.getByRole('button',{name:'返回工作空间',exact:true}).click();await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor();
+  await workspace.getByRole('button',{name:'返回工作空间',exact:true}).click();await workspace.getByRole('button',{name:entryName,exact:true}).waitFor();
   const beforeList=await store('read');
   await workspace.evaluate(()=>{const send=chrome.runtime.sendMessage.bind(chrome.runtime);chrome.runtime.sendMessage=async message=>{const result=await send(message);if(message.type==='HOST_UI_SNIPPET_LIST')globalThis.testLastLocalSnippetList={packet:structuredClone(message),workspaceRevision:result.workspaceRevision,nativeSelectionAvailable:result.nativeSelectionAvailable};return result;};});
-  await workspace.getByRole('button',{name:'工作空间设置',exact:true}).click();await workspace.getByRole('button',{name:'已保存片段',exact:true}).click();
+  await workspace.getByRole('button',{name:entryName,exact:true}).click();await workspace.getByRole('button',{name:'已保存片段',exact:true}).click();
   await workspace.getByText('J4 retained human snippet',{exact:true}).waitFor();await workspace.getByText('可查看与管理已保存片段。当前页面暂不支持新建或定位片段。',{exact:true}).waitFor();
   for(const name of ['保存当前选区','定位片段'])assert.equal(await workspace.getByRole('button',{name,exact:true}).isDisabled(),true);
   const listed=await store('read');assert.equal(listed.manual,beforeList.manual);await draft();await screenshot('existing-local-snippet');
@@ -107,7 +115,7 @@ try{
   await workspace.getByRole('button',{name:'删除片段',exact:true}).click();await workspace.getByText('暂无已保存片段。',{exact:true}).waitFor();
   const removed=await store('read');assert.equal(removed.counts.snippets,0);assert.equal(removed.manualWithoutSnippets,listed.manualWithoutSnippets);await draft();await screenshot('existing-local-snippet-removed');
   report.existingLocalSnippets={status:'PASS',scopeTupleLength:4,previewReadOnly:true,nativeSelectionAvailable:false,nativeActionsRejected:rejectedActions,explicitRemoveOnly:true,otherManualAssetsUnchanged:true,nativeDraftAndSelectionUnchanged:true};
-  await workspace.getByRole('button',{name:'返回工作空间',exact:true}).click();await workspace.getByRole('button',{name:'工作空间设置',exact:true}).waitFor();
+  await workspace.getByRole('button',{name:'返回工作空间',exact:true}).click();await workspace.getByRole('button',{name:entryName,exact:true}).waitFor();
  }
  const stale=await workspace.evaluate(()=>globalThis.testLastBackupRead);assert(stale);await page.close();const settled=await store('read');const rejected=await probe.evaluate(packet=>chrome.runtime.sendMessage(packet),stale);assert.equal(rejected.ok,false);assert.equal(rejected.data,undefined);assert.deepEqual((await store('read')).stores,settled.stores);report.results.push({name:'late-backup-packet-from-another-document-cannot-read-retired-transfer',status:'PASS',parentCloseCausality:'NOT_ESTABLISHED'});
  report.retirementBoundary=await verifyBackupRetirement(probe);

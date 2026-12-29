@@ -84,3 +84,21 @@ body[data-frame-role="workspace"] [data-vaiwl-candidate-root] { max-width:356px;
 html:has(body[data-frame-role="sidebar"]), body[data-frame-role="sidebar"],
 body[data-frame-role="sidebar"] main {height:auto;overflow:visible;}
 body[data-frame-role="sidebar"] main > div, body[data-frame-role="sidebar"] [data-vaiwl-candidate-root][open] > div {flex:none;max-height:none;overflow:visible;}
+
+/* Keep theme choices inside the extension frame, including secondary panels. */
+:root[data-work-theme=dark]{color-scheme:dark;--ink:#f5f5f5;--surface:#212121;--bubble:#2c2c2c;--line:#363636;--muted:#b4b4b4;--hover:#363636;--panel-canvas:#171717}
+:root[data-work-theme=light]{color-scheme:light;--ink:#151515;--surface:#fff;--bubble:#f4f4f4;--line:#eaeaea;--muted:#646464;--hover:#ededed;--panel-canvas:#fafafa}
+html[data-work-theme] body[data-frame-role=workspace] :is([data-vaiwl-frame-backup],[data-vaiwl-frame-recovery],[data-vaiwl-frame-snippets]){
+ background:var(--panel-canvas);color:var(--ink);scroll-padding-block:16px;overscroll-behavior:contain
+}
+html[data-work-theme] body[data-frame-role=workspace] :is([data-vaiwl-frame-backup],[data-vaiwl-frame-recovery],[data-vaiwl-frame-snippets])>section{
+ max-width:748px;margin-inline:auto;padding:26px clamp(14px,4vw,24px);background:transparent;
+ & h2{font-size:20px;line-height:1.45;letter-spacing:-.5px;margin:0 0 16px}
+ & h3{font-weight:500;line-height:1.5}
+ &>section{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px 18px}
+ & :is(button,a:not([data-snippet-source])){border-radius:20px;padding:7px 14px;font-size:13px;background:var(--surface)}
+ & :is(button,a):hover{background:var(--bubble)}
+ & [data-snippet-source] p{font-size:15.5px;line-height:1.8;color:var(--ink)}
+ & [data-snippet-source] span{color:var(--muted);text-decoration:none}
+ & input[type=file]::file-selector-button{background:var(--surface);color:var(--ink);border-radius:20px;border:1px solid var(--line);padding:8px 14px;cursor:pointer;margin-inline-end:12px}
+}

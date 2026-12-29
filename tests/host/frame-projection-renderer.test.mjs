@@ -602,7 +602,7 @@ test('horizon follows the visible sixth row over the old route and restores its 
 for(const kind of ['search','workingSet'])test('four-grid entry returns to the overview after remount from '+kind,async t=>{
  const calls=[],f=fixture('workspace',q=>{
   calls.push(q);return q.search?searchReply(q.search,[row('fresh')],36):projection();
- });t.after(()=>f.nav.stop());
+ },null,null,{},{returnToOverview:true});t.after(()=>f.nav.stop());
  f.nav.restoreFrameView({segment:0,scroll:345,sidebarScroll:0,oldOpen:['home:P1'],sidebarOpen:[],capacities:[],sidebarVisible:true});
  const dto=kind==='search'?searchReply({query:'local',projectId:'P1',offset:24,limit:24},[row('hit')],36):workReply([row('hit')],36,24,24);
  f.nav.updateFrameProjection(dto);

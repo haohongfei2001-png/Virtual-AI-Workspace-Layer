@@ -58,17 +58,47 @@ const css=`
 .ws-dialog .ws-confirm{background:var(--ink);color:var(--surface)}
 .ws-dialog input[type=search]{border:1px solid var(--line);border-radius:12px;padding:9px 12px;width:100%;background:var(--vaiwl-canvas);color:inherit}
 .ws-choice[hidden]{display:none}
-.ws-choice{min-height:40px;display:flex;gap:10px;align-items:center;overflow-wrap:anywhere}
+.ws-dialog.ws-picker[open]{display:flex;flex-direction:column;overflow:hidden;padding:16px 20px 12px}
+.ws-picker .ws-heading{margin:0}.ws-picker p{margin:3px 0 10px;overflow-wrap:anywhere}
+.ws-filters{display:flex;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line);align-items:center}
+.ws-filters input{min-width:0;flex:1;height:40px}
+.ws-picked{flex:none;padding:7px 12px;border-radius:20px;background:var(--bubble);font-size:13px;font-variant-numeric:tabular-nums}
+.ws-picked[aria-pressed=true]{background:var(--vaiwl-row-current);box-shadow:inset 0 0 0 1px var(--muted)}
+.ws-options{height:clamp(120px,42dvh,348px);min-height:54px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:6px 0}
+.ws-choice{min-height:44px;display:flex;gap:12px;padding:8px;align-items:center;overflow-wrap:anywhere;cursor:pointer;border-radius:11px}
+.ws-choice:hover{background:var(--vaiwl-row-hover)}.ws-choice input{accent-color:var(--ink);flex:none;width:17px;height:17px;margin:0}
+.ws-picker .ws-none{text-align:center;margin:25px auto}
+.ws-picker .ws-bottom{position:static;padding:12px 0 0;border-top:1px solid var(--line)}
+.ws-picker .ws-confirm:disabled{opacity:.4}
+@media(max-height:310px){.ws-dialog.ws-picker[open]{display:block;overflow:auto}.ws-options{height:95px}}
+
 .ws-bottom{display:flex;gap:8px;align-items:center;justify-content:end;position:sticky;bottom:-18px;padding:12px 0;background:var(--popup)}
 .ws-bottom span{margin-inline-end:auto}
 .ws-toast{position:fixed;z-index:11;bottom:12px;inset-inline-start:50%;transform:translateX(-50%);background:var(--ink);color:var(--surface);border-radius:16px;padding:7px 14px;gap:10px;max-width:calc(100% - 16px);font-size:13px}
 .ws-toast button:hover{color:inherit;background:transparent;text-decoration:underline}
-.workspace .search{margin:0 auto;max-width:744px;border:none;background:transparent;padding:24px}
+.workspace .search{margin:0 auto;max-width:748px;border:none;background:transparent;padding:0 clamp(14px,4cqw,24px) 20px}
+.workspace:has(.flow-head){scroll-padding-top:90px}
+.workspace:has(.flow-head input){scroll-padding-top:180px}
+.flow-head{position:sticky;top:0;z-index:7;padding:26px 0 12px;background:var(--vaiwl-canvas)}
+.flow-head::after{position:absolute;content:'';top:100%;left:0;right:0;height:8px;pointer-events:none;background:linear-gradient(var(--vaiwl-canvas),transparent)}
+.flow-head .search-top{margin:0 0 0 -5px;display:flex;gap:10px;flex-wrap:nowrap;align-items:center}
+.flow-head .search-top strong{line-height:1.45;flex:1;-webkit-line-clamp:2}
+.flow-head .square{width:32px;height:32px;place-items:center;display:grid;border-radius:50%}
+.workspace .flow-head input{margin-top:16px;height:48px;padding-inline:16px 8px}
+.workspace .flow-head p{margin:10px 5px 0;font-size:12.5px}
+.workspace .search-results{border:none;padding:0}
+.workspace .search .working-set-row>.row,.workspace .search-results>.row{min-height:48px;padding:12px;gap:13px;border-radius:13px}
+.workspace .working-set .working-set-saved{min-height:68px;border-bottom:1px solid var(--line);border-radius:0}
+.workspace .search .snippet-match{margin-inline:10px;padding:4px 14px;border-inline-start:2px solid var(--line)}
+.workspace .search .snippet-match p{margin:6px 0;line-height:1.65;font-size:14px}
+.workspace .search p[role=status]{text-align:center;padding:22px 0}
+@media(max-height:360px){.flow-head{position:relative;padding:8px 0}.workspace:has(.flow-head){scroll-padding-top:10px}}
+
 .workspace .search-top strong,.workspace .working-set>strong{font-size:20px;font-weight:600;letter-spacing:-.5px}
 .workspace .search input{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:11px 14px}
 .workspace .search-results [data-search-hit=true]{background:var(--vaiwl-row-current);font-weight:500}
 @keyframes ws-fade{from{opacity:.15}}
-@keyframes ws-arrive{from{opacity:0;transform:translateY(-3px) scale(.985)}}
+@keyframes ws-arrive{from{opacity:.1}}
 @container(max-width:470px){.workspace .workspace-layout{padding:0 14px 22px}.ws-header{padding:9px 0 8px;margin:0 0 3px 4px}.ws-caption{font-size:18px}.ws-pop{max-height:calc(100dvh - 66px)}}
 @media(max-height:480px){.ws-header{padding:4px 0 3px}.ws-pop{max-height:calc(100dvh - 56px)}}
 @media(max-width:500px){.ws-dialog{padding:16px 18px}.ws-dialog .ws-setting{min-height:50px;gap:8px}.ws-setting select{font-size:13px}}
@@ -92,7 +122,8 @@ export function createWorkspaceTools(doc,refresh){
  let host=null,disposer=null,active=null,modal=null,opened=false,lastKey=null,toast=null,toastTimer=null,edit=null;
  const system=win.matchMedia('(prefers-color-scheme: dark)');
  const appearance=()=>{if(!host)return;const native=root.getAttribute('data-vaiwl-theme');
-  host.dataset.workTheme=prefs.theme==='auto'?(['dark','light'].includes(native)?native:system.matches?'dark':'light'):prefs.theme;};
+  host.dataset.workTheme=prefs.theme==='auto'?(['dark','light'].includes(native)?native:system.matches?'dark':'light'):prefs.theme;
+  if(root.dataset.workTheme!==host.dataset.workTheme)root.dataset.workTheme=host.dataset.workTheme;};
  const storage=win.chrome?.storage?.local,themeKey='workspace2026.theme',followKey='workspace2026.follow';
  function changed(choices){
   const follow=prefs.follow;
@@ -120,7 +151,7 @@ export function createWorkspaceTools(doc,refresh){
   active?.abort.abort();active=null;modal=null;opened=false;lastKey=null;edit=null;
   toast=null;win.clearTimeout(toastTimer);
  }
- function detach(){cycle++;reset();disposer?.();disposer=null;host=null;}
+ function detach(){cycle++;reset();disposer?.();disposer=null;if(host)delete root.dataset.workTheme;host=null;}
  function notice(message,undo=null){
   if(!active)return;
   const owner=active.scope;
@@ -136,10 +167,26 @@ export function createWorkspaceTools(doc,refresh){
   if(ticket.undo)n.append(b('撤销',()=>{if(ticket!==toast)return;toast=null;n.remove();ticket.undo();},'撤销','ws-undo'));
   page.append(n);
  }
+ // A passive refresh may change membership without advancing the preference
+ // revision. In that case close the draft instead of applying a stale choice.
+ function editorCurrent(draft,dto){
+  if(draft.revision!==dto.workspaceRevision)return false;
+  const g=dto.groups.items.find(item=>item.id===draft.id);
+  if(!g||g.name!==draft.name)return false;
+  const rows=new Map(['current','old','unknown'].flatMap(k=>{
+   const p=dto.selection?.groupId===g.id&&dto.selection.list===k?dto.selection:g.lists[k];
+   return p.items.map(r=>[r.id,r]);
+  }));
+  return draft.rows.every(r=>{
+   const next=rows.get(r.id);
+   return next&&next.available!==false&&next.projectId===draft.id&&next.nativeUrl===r.nativeUrl&&
+    (next.displayTitle??next.nativeTitle)===(r.displayTitle??r.nativeTitle)&&!!next.inWorkingSet===!!r.inWorkingSet;
+  });
+ }
  function openProjectSet(group,rows,commit){
   if(!active||modal)return;
   const unique=new Map(rows.filter(r=>r.available!==false&&r.nativeUrl&&r.projectId===group.id).map(r=>[r.id,r]));
-  edit={id:group.id,name:group.name,rows:[...unique.values()],revision:active.dto.workspaceRevision,query:'',selected:new Set([...unique.values()].filter(r=>r.inWorkingSet).map(r=>r.id)),commit};
+  edit={id:group.id,name:group.name,rows:[...unique.values()],revision:active.dto.workspaceRevision,query:'',picked:false,selected:new Set([...unique.values()].filter(r=>r.inWorkingSet).map(r=>r.id)),commit};
   modal='set';active.present(true);
  }
  function paint(ctx){
@@ -165,7 +212,11 @@ export function createWorkspaceTools(doc,refresh){
   function hide(restore=false){
    opened=false;pop?.remove();pop=null;trigger.setAttribute('aria-expanded','false');if(restore)focus(trigger);
   }
-  function close(restore=true){dialog?.close();dialog?.remove();dialog=null;modal=null;edit=null;if(restore)focus(trigger);}
+  function close(restore=true){
+   const origin=edit?.id;
+   dialog?.close();dialog?.remove();dialog=null;modal=null;edit=null;
+   if(restore)focus((origin&&[...page.querySelectorAll('.card')].find(n=>n.dataset.themeId===origin)?.querySelector('.card-actions'))||trigger);
+  }
   function go(target){hide();modal=target;present(true);}
   function show(autofocus){
    if(pop)return;opened=true;pop=make('div','ws-pop');pop.setAttribute('role','group');pop.setAttribute('aria-label','工作空间操作');
@@ -202,7 +253,7 @@ export function createWorkspaceTools(doc,refresh){
   }
   function present(autofocus=false){
    if(!modal||!valid())return;
-   if(modal==='set'&&(!edit||edit.revision!==dto.workspaceRevision)){close();notice('工作集已更新，请重新选择');return;}
+   if(modal==='set'&&(!edit||!editorCurrent(edit,dto))){close();notice('工作集已更新，请重新选择');return;}
    const data=modal==='data',batch=modal==='set';
    if(!dialog){
     dialog=make('dialog','ws-dialog');page.append(dialog);
@@ -213,7 +264,7 @@ export function createWorkspaceTools(doc,refresh){
    dialog.setAttribute('aria-label',title);dialog.replaceChildren();
    const heading=make('div','ws-heading');
    if(data){const back=b('返回设置',()=>go('settings'),'','ws-icon-btn');back.append(icon('back'));heading.append(back);}
-   const done=b('关闭设置',()=>close(),'','ws-icon-btn');done.append(icon('close'));heading.append(make('strong','',title),done);dialog.append(heading);
+   const done=b(batch?'关闭工作集编辑':'关闭设置',()=>close(),'','ws-icon-btn');done.append(icon('close'));heading.append(make('strong','',title),done);dialog.append(heading);
    const option=(n,name,label)=>{n.className='ws-setting';n.append(icon(name),make('span','',label));dialog.append(n);return n;};
    const setting=(name,label,choices,value,fn,pending=false)=>{
     const n=option(make('label'),name,label),select=make('select');select.setAttribute('aria-label',label);select.dataset.focusKey='setting:'+name;
@@ -232,20 +283,43 @@ export function createWorkspaceTools(doc,refresh){
    }else if(batch){
     const draft=edit;
     const filter=make('input');filter.type='search';filter.setAttribute('aria-label','筛选当前项目聊天');filter.placeholder='筛选当前项目聊天';filter.value=draft.query;
-    dialog.append(make('p','',draft.name+' · 仅编辑已加载的聊天，其他选择保持不变'),filter);
-    const bottom=make('div','ws-bottom'),count=make('span'),commit=b('完成编辑',()=>{
-     if(draft!==edit||dto.workspaceRevision!==draft.revision)return;
+    dialog.classList.add('ws-picker');
+    dialog.setAttribute('aria-labelledby','ws-picker-heading');
+    heading.querySelector('strong').id='ws-picker-heading';
+    filter.maxLength=200;filter.autocomplete='off';filter.dataset.focusKey='set-filter';
+    const filters=make('div','ws-filters'),list=make('div','ws-options');
+    const selected=b('仅看已选',()=>{draft.picked=!draft.picked;apply();},'','ws-picked');
+    filters.append(filter,selected);
+    dialog.append(make('p','',draft.name+' · 仅编辑已加载的聊天'),filters,list);
+    const bottom=make('div','ws-bottom'),commit=b('完成编辑',()=>{
+     if(draft!==edit||!valid()||!editorCurrent(draft,dto))return;
      const changes=draft.rows.filter(r=>draft.selected.has(r.id)!==!!r.inWorkingSet).map(r=>({id:r.id,add:draft.selected.has(r.id)}));
      close();if(changes.length)draft.commit(changes,draft.revision);
     },'完成','ws-confirm');
-    const sync=()=>{count.textContent='已选 '+draft.selected.size+' 条';commit.disabled=!draft.rows.some(r=>draft.selected.has(r.id)!==!!r.inWorkingSet);};
+    const sync=()=>{selected.textContent='已选 '+draft.selected.size;selected.setAttribute('aria-pressed',String(draft.picked));
+     commit.disabled=!draft.rows.some(r=>draft.selected.has(r.id)!==!!r.inWorkingSet);};
     const nodes=draft.rows.map(r=>{
      const n=make('label','ws-choice'),input=make('input');input.type='checkbox';input.checked=draft.selected.has(r.id);
-     input.onchange=act(()=>{if(input.checked)draft.selected.add(r.id);else draft.selected.delete(r.id);sync();});
-     n.append(input,make('span','',r.displayTitle??r.nativeTitle));dialog.append(n);return n;
+     input.dataset.focusKey='pick:'+r.id;
+     input.onchange=act(()=>{if(draft!==edit)return;if(input.checked)draft.selected.add(r.id);else draft.selected.delete(r.id);apply();
+      if(n.hidden)focus(list.querySelector('label:not([hidden]) input')??filter);
+     });
+     n.append(input,make('span','',r.displayTitle??r.nativeTitle));list.append(n);return n;
     });
-    const apply=()=>{draft.query=filter.value;nodes.forEach(n=>n.hidden=!n.textContent.toLowerCase().includes(filter.value.trim().toLowerCase()));};
-    filter.oninput=apply;apply();sync();bottom.append(count,b('取消编辑',()=>close(),'取消','ws-batch'),commit);dialog.append(bottom);
+    const empty=make('p','ws-none');empty.setAttribute('role','status');list.append(empty);
+    const apply=()=>{
+     draft.query=filter.value;
+     const q=draft.query.trim().toLowerCase();
+     let visible=0;
+     for(const n of nodes){
+      n.hidden=(draft.picked&&!n.firstChild.checked)||!n.textContent.toLowerCase().includes(q);
+      if(!n.hidden)visible++;
+     }
+     empty.hidden=visible>0;
+     if(!visible)empty.textContent=!nodes.length?'当前项目暂无可选聊天':q?'没有匹配的聊天':'还没有选择聊天';
+     sync();
+    };
+    filter.oninput=apply;apply();bottom.append(b('取消编辑',()=>close(),'取消','ws-batch'),commit);dialog.append(bottom);
    }else{
     setting('sun','工作空间外观',[['auto','跟随 ChatGPT'],['light','浅色'],['dark','深色']],prefs.theme,v=>save(themeKey,v));
     setting('calendar','时间跨度',[['auto','自动'+(dto.timePolicy?.mode==='auto'?' · '+span+' 天':'')],...[7,14,30,60,90].map(n=>[String(n),n+' 天'])],dto.timePolicy?.mode==='auto'?'auto':String(dto.timePolicy?.H??span),actions.horizon,ctx.changingTime);
@@ -256,13 +330,13 @@ export function createWorkspaceTools(doc,refresh){
     const end=make('div','ws-end'),stamp=make('span','','VAIWL Free');
     stamp.append(make('small','','可从浏览器扩展图标重新开启'));end.append(stamp,b('退出工作空间增强',()=>{close(false);actions.exit();},'退出增强','ws-exit'));dialog.append(end);
    }
-   if(!dialog.open)dialog.showModal();
+   if(!dialog.open){if(!autofocus)dialog.style.animation='none';dialog.showModal();}
    if(autofocus)focus(batch?dialog.querySelector('input'):done);
   }
   doc.addEventListener('pointerdown',e=>{if(pop&&!e.composedPath().includes(header))hide();},{signal,capture:true});
   trigger.addEventListener('keydown',e=>{if(!e.isComposing&&e.key==='ArrowDown'){e.preventDefault();show(true);}});
   if(opened){show(false);if(pop)pop.style.animation="none";}
-  if(modal)queueMicrotask(()=>present(false));
+  if(modal)present(false);
   if(lastKey){const key=lastKey;lastKey=null;queueMicrotask(()=>{if(valid()&&pop)focus(pop.querySelector('[data-focus-key="'+key+'"]')??pop.querySelector('.ws-step')??trigger);});}
   showToast();
  }

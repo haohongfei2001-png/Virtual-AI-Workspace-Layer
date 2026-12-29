@@ -281,10 +281,17 @@ try{
   // the rendering precondition once; never warm or retry the security proof.
   let renderDeadline;const rendered=async()=>{
    await document.fonts.ready;
-   const first=await new Promise(resolve=>requestAnimationFrame(resolve)),a=viewport.getBoundingClientRect().toJSON();
-   const second=await new Promise(resolve=>requestAnimationFrame(resolve)),b=viewport.getBoundingClientRect().toJSON();
+   let first=await new Promise(resolve=>requestAnimationFrame(resolve)),a=viewport.getBoundingClientRect().toJSON();
+   let second,b,animationFrames=1;
+   // Wait for a pair of distinct stable frames within the original deadline.
+   // This only renders the fixture. Never retry inspect() or a failed proof.
+   do{
+    second=await new Promise(resolve=>requestAnimationFrame(resolve));b=viewport.getBoundingClientRect().toJSON();animationFrames++;
+    if(second>first&&a.width>0&&a.height>0&&JSON.stringify(a)===JSON.stringify(b))break;
+    first=second;a=b;
+   }while(viewport.isConnected);
    if(second<=first||!viewport.isConnected||viewport.getAttribute('role')!=='region'||viewport.getAttribute('tabindex')!=='0'||a.width<=0||a.height<=0||JSON.stringify(a)!==JSON.stringify(b))throw Error('native-scroll-region-render-precondition');
-   return {status:'RENDER_PRECONDITION_ESTABLISHED',animationFrames:2,frameTimes:[first,second],fontsStatus:document.fonts.status,stableBounds:b,securityProofCalls:0};
+   return {status:'RENDER_PRECONDITION_ESTABLISHED',animationFrames,frameTimes:[first,second],fontsStatus:document.fonts.status,stableBounds:b,securityProofCalls:0};
   };
   try{globalThis.nativeScrollRegionRenderReceipt=await Promise.race([rendered(),new Promise((_,reject)=>{renderDeadline=setTimeout(()=>reject(Error('native-scroll-region-render-timeout')),1500);})]);}finally{clearTimeout(renderDeadline);}
   const original=viewport.outerHTML,parent=viewport.parentElement,editor=viewport.querySelector('textarea');
@@ -305,7 +312,13 @@ try{
   viewport.setAttribute('role','button');const actionRejected=rejects();viewport.setAttribute('role','region');
   viewport.setAttribute('tabindex','1');const tabOrderRejected=rejects();viewport.setAttribute('tabindex','0');
   viewport.setAttribute('contenteditable','false');const editableRejected=rejects();viewport.removeAttribute('contenteditable');
-  viewport.style.overflow='visible';const nonScrollingRejected=rejects();viewport.removeAttribute('style');
+  // Avoid CSSOM serialization creating style="" on the host before mounting.
+  const nonScroll=document.createElement('style');
+  nonScroll.textContent='[data-app-action-timeline-scroll]{overflow:visible!important}';
+  document.head.append(nonScroll);
+  const nonScrollingRejected=getComputedStyle(viewport).overflowY==='visible'&&rejects();
+  nonScroll.remove();
+  if(viewport.outerHTML!==original)throw Error('scroll-region-fixture-not-restored');
   surface=createFlowMountSurface({document,createFrameURL:({role})=>'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/'+role+'.html'});
   const handle=await surface.mount({binding},inspection),shown=surface.showWorkspace(handle),active=surface.validateActiveLayout(handle);
   viewport.focus();const focusRetained=document.activeElement===viewport&&getComputedStyle(viewport).display==='grid'&&viewport.getAttribute('role')==='region'&&viewport.getAttribute('tabindex')==='0';

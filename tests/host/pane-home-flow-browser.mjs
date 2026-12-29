@@ -33,6 +33,29 @@ try{
   return route.fulfill({contentType:'text/javascript',body:await readFile('.'+url.pathname)});
  });
  await page.goto('https://pane.invalid/');
+ const streamed=await page.evaluate(async()=>{
+  const {CHATGPT_OBSERVED_PROFILE:profile}=await import('/src/host/chatgpt-observed-profile.mjs');
+  const {createChatGPTAdapter}=await import('/src/host/chatgpt-adapter.mjs');
+  const {createURLPolicy}=await import('/src/host/url-policy.mjs');
+  createChatGPTAdapter({document,profile,urlPolicy:createURLPolicy({origin:location.origin})});
+  const {profileElement}=await import('/src/host/native-surface-boundary.mjs');
+  const {createNativeInputRisk}=await import('/src/host/native-input-risk.mjs');
+  const {nestedHomeFlowSeam}=await import('/src/host/native-home-flow-seam.mjs');
+  const grid=document.querySelector('#grid'),entry=document.querySelector('#entry'),welcome=document.querySelector('#welcome');
+  const original=entry.innerHTML;
+  grid.setAttribute('data-anchor-first-row','');entry.setAttribute('data-streamed-home-composer','');
+  entry.innerHTML='<div data-home-feed-composer><form data-thread-find-composer data-composer-placement="home"><div data-composer-body><div role="textbox" contenteditable="true">draft</div></div></form></div>';
+  const form=entry.querySelector('form'),composer=()=>profileElement(document,profile,profile.nativeHomeLayout.composer);
+  const reading=()=>profileElement(document,profile,profile.nativeHomeLayout.reading);
+  const matched=reading()===welcome&&composer()===form&&!!nestedHomeFlowSeam({document,reading:reading(),composer:composer(),nativePaneFlow:profile.nativePaneFlow});
+  const risk=createNativeInputRisk({document,profile})();
+  const clone=form.cloneNode(true);form.after(clone);const duplicate=!composer();clone.remove();
+  form.dataset.composerPlacement='thread';const wrongRoute=!composer()&&!reading();form.dataset.composerPlacement='home';
+  const editor=form.querySelector('[role="textbox"]');editor.remove();const missing=!composer();
+  entry.innerHTML=original;entry.removeAttribute('data-streamed-home-composer');grid.removeAttribute('data-anchor-first-row');
+  return {matched,duplicate,missing,wrongRoute,draft:risk.state==='unknown'&&risk.flags.includes('composer')};
+ });
+ assert.deepEqual(streamed,{matched:true,duplicate:true,missing:true,wrongRoute:true,draft:true});
  const result=await page.evaluate(async()=>{
   const {nestedHomeFlowSeam}=await import('/src/host/native-home-flow-seam.mjs');
   const {createFlowMountSurface}=await import('/src/navigation/flow-mount-surface.mjs');
@@ -67,5 +90,5 @@ try{
     getComputedStyle(reading).visibility==='visible'&&!document.querySelector('[data-va-owned]')};
  });
  assert.deepEqual(result,{disabled:true,rejectedControl:true,duplicate:true,extraLink:true,shown:true,mask:true,same:true,top:52,blocked:true,again:true,nativeFirst:true,linkRestored:true,restored:true});
- console.log(JSON.stringify({status:'PASS',checks:Object.keys(result).length,evidence:'SYNTHETIC_CHROMIUM'}));
+ console.log(JSON.stringify({status:'PASS',checks:Object.keys(result).length+Object.keys(streamed).length,evidence:'SYNTHETIC_CHROMIUM'}));
 }finally{await browser.close();}
