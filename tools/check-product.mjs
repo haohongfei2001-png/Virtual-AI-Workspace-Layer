@@ -7,12 +7,14 @@ import {mkdtempSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {evaluateReturnBudget} from './return-budget.mjs';
 import {packageHost,verifyHost} from '../extension/package.mjs';
 
 const args=process.argv.slice(2),quick=args[0]==='--core';
-if(quick)args.shift();
+const measure=args[0]==='--measure-return';
+if(quick||measure)args.shift();
 if(args.length&&!(args.length===2&&args[0]==='--output'&&!args[1].startsWith('-')))
- throw Error('Usage: node tools/check-product.mjs [--core] [--output NEW_DIRECTORY]');
+ throw Error('Usage: node tools/check-product.mjs [--core | --measure-return] [--output NEW_DIRECTORY]');
 const output=args.length?resolve(args[1]):null;
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const directory=mkdtempSync(join(tmpdir(),'vaiwl-check-')),file=join(directory,'result.json');
@@ -42,7 +44,7 @@ try{
   ['pane-home',['tests/host/pane-home-flow-browser.mjs']],
   ['pane-chat',['tests/host/pane-chat-browser.mjs']],
   ['continuity',['tests/host/continuity-renewal-browser.mjs']],
-  ['candidate',['tests/host/project-panel-slot-mv3.mjs']],
+  ['candidate',['tests/host/project-panel-slot-mv3.mjs',...(measure?['--measure-return']:[])]],
   ...quick?[]:[
    ['header',['tests/host/reading-return-gap-browser.mjs']],
    ['diagnostic',['tests/host/project-wrapper-diagnostic-mv3.mjs']],
@@ -63,7 +65,16 @@ try{
     if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
     else if(name==='continuity')assert(summary.nativeFocusPreserved&&summary.reloadScroll>0);
     else assert.equal(summary.status,name==='header'?'PASS_WEB_MECHANISM_ONLY':'PASS');
-    if(name==='candidate')assert.equal(summary.buildManifestHash,report.buildManifestHash);
+    if(name==='candidate'){
+     assert.equal(summary.buildManifestHash,report.buildManifestHash);
+     if(measure){
+      assert.equal(child.status,0);
+      const run=JSON.parse(readFileSync(summary.report,'utf8'));
+      report.returnBudget=evaluateReturnBudget(run,report.buildManifestHash);
+      row.timingReport=summary.report;
+      console.log(JSON.stringify({returnBudget:report.returnBudget}));
+     }
+    }
     row.checks=typeof summary.checks==='number'?summary.checks:Object.keys(summary.checks??{}).length;
     row.browser=summary.browser;
    }
@@ -75,6 +86,7 @@ try{
  assert.equal(digest(candidate.archive),report.archiveSha256);
  assert.equal(packageHost(join(directory,'rebuild'),{browserLocal:true}).archiveSha256,report.archiveSha256,'Candidate changed while testing');
  assert(report.jobs.every(job=>job.passed),'One or more isolated checks failed');
+ if(measure)assert(report.returnBudget?.passed,'Synthetic navigation p95 must be below 150 ms in both directions');
  report.status='ISOLATED_PASS';
 }catch(e){report.status='FAIL';report.error=e.message;process.exitCode=1;}
 finally{report.finished=new Date().toISOString();save();console.log(JSON.stringify({status:report.status,error:report.error,report:file,archiveSha256:report.archiveSha256}));}

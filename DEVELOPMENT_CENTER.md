@@ -23,6 +23,8 @@ node tools/check-product.mjs --output /tmp/vaiwl-candidate-1
 
 每次选一个空缺的输出目录。[检查程序](tools/check-product.mjs)打包 Browser Local 扩展，读取候选自身的构建清单，在隔离配置中拦截请求、注入合成网页并使用实际扩展。项目页检测包含原生按钮、重复标签、文件页、撤销与卸载。其余检查分别使用模拟通信、原诊断构建或回环地址专用包，覆盖归属、焦点、最后滚动、页头遮挡及两种首页连续操作。结束时独立重建并比对 ZIP。终端给出每项日志与 `result.json` 的路径，任一失败均返回非零。报告中的 `ISOLATED_PASS` 只用于离线回归。
 
+交付验收时用 `node tools/check-product.mjs --measure-return` 运行同一套检查并实测双向切换。任一方向 p95 未达到[性能目标](PERFORMANCE_CENTER.md#速度与稳定性)，即使功能检查全部通过，命令仍以失败退出。
+
 提交推送时，现有 CI 在完整流程中追加 `node tools/check-product.mjs --core`，执行本批归属、滚动与候选包回归。完整流程保留原有单元、持久化、生命周期和旅程测试。单独运行一次快速检查不代表完整流程通过。
 
 ## 产品完工标准
