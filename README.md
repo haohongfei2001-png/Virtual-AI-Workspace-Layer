@@ -4,6 +4,10 @@ Free-first / Pro-later 已确定。Free将真实ChatGPT Project及其原名/实�
 
 Pro在Free之后保留AI虚拟归类/命名、Series、拆合和人工纠错等完整路线，不改原生归属，关闭后仍能回到原始Free。两个产品共用事实、数据和组件，不是两个聊天客户端。
 
+## 开发与验收
+
+[开发中心](DEVELOPMENT_CENTER.md)统筹[设计](DESIGN_CENTER.md)、[审美](AESTHETIC_CENTER.md)、[性能与体验](PERFORMANCE_CENTER.md)、[问题](ISSUE_CENTER.md)和[任务](TASK_CENTER.md)。按开发中心说明安装工具后，执行 `node tools/check-product.mjs` 可构建、复验同一候选，并取得隔离报告。保留构建时追加 `--output 新目录`，可加载的文件夹为其中的 `extension/`。
+
 ## 唯一正式工作入口
 
 - [完整A–G执行计划](docs/DEVELOPMENT_PLAN.md)：Free任务顺序、依赖、验收、持续执行和Pro接管。

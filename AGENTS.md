@@ -1,12 +1,14 @@
 # VAIWL执行约束
 
+2026-12-29 用户要求借鉴 Turndeck 的研发体系并继续完成产品。[开发中心](DEVELOPMENT_CENTER.md)统筹现有单一计划，[任务中心](TASK_CENTER.md)给出复验顺序。请用同一候选完成归属、导航、输入、恢复与退出复验。提交前运行 [候选包联测](tools/check-product.mjs)，在 STATUS 分开记录隔离回放、实际账户和本人日用。
+
 2026-10-22用户采纳[PR16体验裁决](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/16#issuecomment-6335005042)：本人Mac Chrome主用连续体验为个人交付标准。原计划及81项原表现按①个人必需/②发布完善/③后续优化/④取消简化分层；历史结果不改PASS，取消的全历史与逐消息完整审计不转为发布欠账。安全、权限、正确归属、资产、完整v2.7不削弱。
 
 ## 正式工作源与权限
 
 用户已批准完整Free持续工程，并正式采纳VA-HOST/1.1 FINAL四份完整技术文件。继续原目录 `/Users/hhf/Documents/GitHub/Virtual-AI-Workspace-Layer`、同一工作树、分支 `codex/vaiwl-free-first-20261013` 和现有Draft PR #16；base保持PR #15。不得另建仓库、worktree、模块分支、额外PR或第二份开发计划，不在main从零重做。
 
-本次文档固化执行者只修改正式计划/规格/必要Canonical引用，不修改src/simulator/tests/STATUS/既有工程证据，不操作Mac/真实ChatGPT、不接管或暂停Codex。Codex原持续工程权限不因这次文档写入被撤回；在自然checkpoint保全自己的未提交/未推送成果，再正常同步最新文档。真实账户/原生写入/PAIA/费用/merge/部署/发布须按AUTHORITY保留独立许可，文档采纳不自动扩权。
+历史文档固化任务的执行者只修改正式计划/规格/必要Canonical引用，不修改src/simulator/tests/STATUS/既有工程证据，不操作Mac/真实ChatGPT、不接管或暂停Codex。Codex原持续工程权限不因这次文档写入被撤回；在自然checkpoint保全自己的未提交/未推送成果，再正常同步最新文档。真实账户/原生写入/PAIA/费用/merge/部署/发布须按AUTHORITY保留独立许可，文档采纳不自动扩权。
 
 ## 唯一读取顺序和正式附件
 
@@ -34,7 +36,7 @@
 - HELLO只给文档传输资格，BIND仍需scope；principal/context/body/route分别核验。页面verified、nonce、locator、profile和roster第一项不授权；peek本地、refresh单飞，IDB事务不联网。
 - strict UserSendEvent、短期hint、durable observed-self-send锚、可信原生最近活动和ActivityDecision分层；原生更新时间provisional、同域顺序不造日期；观察锚始终provisional且无sentAt，校准due不删除确证ACK，重复不续起点，事件键不随current leaf/observedAt变化。
 - 新发送/当前项优先，旧锚可逆下沉；6秒elapsed deadline、30秒/12请求/2重试跨lease/重启/多tab预算保持。不隐式抓全历史、后台开大量隐藏聊天或要求周期导出/ZIP/人工日期维护。
-- 生产manual双surface只允许浏览器popover-open驱动的独立reading/纯history限定CSS mask，禁止HTML inert/hidden/display和native DOM/handler替换；composer/模型/工具/文件/账户/弹层原生优先，唯一阅读四格返回与完整v2.7不削减。可手关不使敏感残留通过。
+- 生产双框架进入文档流，只有空退出开关使用浏览器 popover。通过 popover-open 驱动独立 reading/纯 history 的限定 CSS mask，禁止HTML inert/hidden/display和native DOM/handler替换；composer/模型/工具/文件/账户/弹层原生优先，唯一阅读四格返回与完整v2.7不削减。可手关不使敏感残留通过。
 - 导航先计划，同步决定default，actionId一次派发；未知结果不自动补跳/重发。有未保存风险或风险未知且无native入口时不整页卸载；草稿/Range仅RAM，原节点失效不回写旧草稿。新建仅用户原生入口，取消不造卡，后台代理属独立E。
 - 复用同库CAS/inverse/恢复、Native/Evidence/Shared目录、staged HEADER、request-deadline、scope-wide foreground和纯instant缓存；不重建loader/数据库/调度/恢复引擎，不换synthetic标签为production，不改hash算法或放宽护栏。
 - native delta与有界continuation/admission同CAS提交，evidence幂等补观察；pending受retention保护，恢复不重放原生send/create或旧授权。
@@ -43,4 +45,4 @@
 
 ## 完成表达
 
-文档正式采用、合成可运行、完整Host离线候选、LIVE_VERIFIED、FREE-ACCEPTED、RELEASE-READY、PUBLISHED分开。81项及子场景必须实际记录L/D/S/G/U；WEB_MECHANISM_ONLY不计MV3，stop不等于disable，不把旧次数相加为新全套。正常支持profile不能全部UNKNOWN/NATIVE_ONLY过测。实施者继续维护原STATUS/工程证据；本次文档提交不代填结果，不宣称本地自动同步或功能已实现。
+文档正式采用、合成可运行、完整Host离线候选、LIVE_VERIFIED、FREE-ACCEPTED、RELEASE-READY、PUBLISHED分开。81项及子场景必须实际记录L/D/S/G/U；WEB_MECHANISM_ONLY不计MV3，stop不等于disable，不把旧次数相加为新全套。正常支持profile不能全部UNKNOWN/NATIVE_ONLY过测。实施者继续维护原STATUS/工程证据，只记录本次有直接证据的结果。

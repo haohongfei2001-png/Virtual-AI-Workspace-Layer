@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {chromium} from '../b1/tooling/node_modules/playwright/index.mjs';
 const require=createRequire(new URL('../../extension/tooling/package.json',import.meta.url));
 const {outputFiles}=await require('esbuild').build({stdin:{contents:"export {nativeReturnGapRect} from './src/host/native-return-gap.mjs';",resolveDir:process.cwd()},bundle:true,write:false,format:'iife',globalName:'gapModule'});
-const browser=await chromium.launch({headless:true,args:['--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>']});
+const browser=await chromium.launch({headless:true,executablePath:process.env.FREE_CHROME_EXECUTABLE,args:['--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=<-loopback>']});
 try{
  const page=await browser.newPage({viewport:{width:1000,height:700}});await page.route('**/*',r=>r.abort());
  await page.setContent(`<style>body{margin:0}#header{position:fixed;left:220px;top:0;width:780px;height:52px;pointer-events:none;z-index:30}#slot{width:780px;height:52px;pointer-events:none}#hit{position:fixed;left:220px;top:0;width:780px;height:700px}#reading{height:900px}#text{margin-left:100px;width:400px;padding-top:70px}</style><div id="hit"><div id="reading"><div id="text">Native content</div></div></div><header id="header"><div id="slot"></div></header>`);
@@ -47,6 +47,24 @@ try{
   out.containedLeafGeneratedPaintAllowed=ok();leaf.style.contain='none';out.uncontainedLeafGeneratedPaintRejected=!ok();leaf.remove();
   const readingContent=q('#text'),readingStyle=root.style.cssText;readingContent.remove();root.style.cssText='contain:paint;position:fixed;left:234px;top:70px;width:20px;height:2px';leafDecoration.textContent='#reading::before{content:"x";position:absolute;left:0;top:-62px;width:1000px;height:32px;background:red}';
   out.containedReadingRootGetsNoLeafException=!ok();leafDecoration.remove();root.style.cssText=readingStyle;root.append(readingContent);
+  // First, last and cross-batch leaves must all retain geometry, pseudo
+  // and text overflow protection. No retries, no reduced proof threshold.
+  const run=document.createElement('div');
+  run.style.cssText='position:fixed;top:112px;left:300px';
+  run.innerHTML='<span>x</span>'.repeat(265);root.append(run);
+  out.contiguousLeavesAllowed=ok();
+  for(const index of [0,127,128,264]){
+   const target=run.children[index];
+   target.style.cssText='position:fixed;left:234px;top:14px;width:2px;height:2px;pointer-events:none';
+   out['leafBox'+index]=!ok();
+   target.style.cssText='position:fixed;left:234px;top:14px;width:0;height:0;font:2px monospace;overflow:visible';
+   out['leafText'+index]=!ok();
+   target.style.cssText='';target.id='gap-paint-leaf';
+   const rule=document.createElement('style');
+   rule.textContent='#gap-paint-leaf::after{content:"x";position:fixed;left:234px;top:14px}';
+   document.head.append(rule);out['leafPseudo'+index]=!ok();rule.remove();target.removeAttribute('id');
+  }
+  run.after(obstacle);out.batchCannotSkipParentSibling=!ok();obstacle.remove();run.remove();
   const many=document.createDocumentFragment();for(let i=0;i<3000;i++){const span=document.createElement('span');span.textContent='x';many.append(span);}q('#text').append(many);
   // More than the old element AND text-rectangle caps: complete proof passes,
   // but a tiny last descendant still blocks it (no early success/truncation).

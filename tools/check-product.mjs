@@ -1,0 +1,76 @@
+// One reproducible checkpoint for the four user journeys. The role of this
+// command is to catch regressions, never to issue an account/release receipt.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {mkdtempSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {packageHost,verifyHost} from '../extension/package.mjs';
+
+const args=process.argv.slice(2),quick=args[0]==='--core';
+if(quick)args.shift();
+if(args.length&&!(args.length===2&&args[0]==='--output'&&!args[1].startsWith('-')))
+ throw Error('Usage: node tools/check-product.mjs [--core] [--output NEW_DIRECTORY]');
+const output=args.length?resolve(args[1]):null;
+process.chdir(fileURLToPath(new URL('../',import.meta.url)));
+const directory=mkdtempSync(join(tmpdir(),'vaiwl-check-')),file=join(directory,'result.json');
+const digest=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
+const report={status:'RUNNING',scope:quick?'CORE':'CORE_AND_JOURNEYS',started:new Date().toISOString(),
+ realChatGPT:'NOT_RUN',physicalIME:'NOT_RUN',releaseStatus:'NOT_RELEASE_READY',jobs:[]};
+const save=()=>writeFileSync(file,JSON.stringify(report,null,2)+'\n');
+const checkIndex=()=>{
+ const matrix=readFileSync('docs/research/FREE_PRO_ACCEPTANCE.md','utf8');
+ for(let i=1;i<=15;i++)assert(matrix.includes('| FR-'+String(i).padStart(2,'0')+' |'));
+ for(const key of ['DEVELOPMENT','TASK','ISSUE','DESIGN','AESTHETIC','PERFORMANCE']){
+  const markdown=readFileSync(key+'_CENTER.md','utf8');
+  for(const [,path] of markdown.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g))
+   if(!path.startsWith('https://'))assert(existsSync(path),'Missing reference '+path);
+ }
+};
+try{
+ checkIndex();
+ const candidate=packageHost(output??join(directory,'candidate'),{browserLocal:true});
+ report.archiveSha256=candidate.archiveSha256;
+ report.buildManifestHash=digest(join(candidate.unpacked,'build-manifest.json'));
+ const jobs=[
+  ['scroll-contract',['--test','tests/host/continuity-renewal.test.mjs']],
+  ['membership',['tests/host/membership-renewal-browser.mjs']],
+  ['continuity',['tests/host/continuity-renewal-browser.mjs']],
+  ['candidate',['tests/host/project-panel-slot-mv3.mjs']],
+  ...quick?[]:[
+   ['header',['tests/host/reading-return-gap-browser.mjs']],
+   ['diagnostic',['tests/host/project-wrapper-diagnostic-mv3.mjs']],
+   ['flow',['tests/host/browser-local-mv3.mjs','--flow-only']],
+   ['nested-flow',['tests/host/browser-local-mv3.mjs','--flow-only','--nested-home']]
+  ]
+ ];
+ save();
+ for(const [name,cmd] of jobs){
+  const log=join(directory,name+'.log'),start=Date.now();
+  const child=spawnSync(process.execPath,cmd,{encoding:'utf8',maxBuffer:8*1024*1024,
+   env:{...process.env,VAIWL_LOCAL_CANDIDATE:candidate.unpacked}});
+  writeFileSync(log,(child.stdout??'')+'\n'+(child.stderr??'')+(child.error?.message??''));
+  const row={name,elapsedMs:Date.now()-start,exit:child.status,log,passed:child.status===0};
+  try{
+   if(name!=='scroll-contract'){
+    const summary=JSON.parse(child.stdout.trim().split('\n').at(-1));
+    if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
+    else if(name==='continuity')assert(summary.nativeFocusPreserved&&summary.reloadScroll>0);
+    else assert.equal(summary.status,name==='header'?'PASS_WEB_MECHANISM_ONLY':'PASS');
+    if(name==='candidate')assert.equal(summary.buildManifestHash,report.buildManifestHash);
+    row.checks=typeof summary.checks==='number'?summary.checks:Object.keys(summary.checks??{}).length;
+    row.browser=summary.browser;
+   }
+  }catch(e){row.passed=false;row.reason=e.message.slice(0,180);}
+  report.jobs.push(row);save();console.log(JSON.stringify(row));
+  if(!row.passed)console.error((child.stderr||child.stdout||'').slice(0,640));
+ }
+ verifyHost(candidate.unpacked);
+ assert.equal(digest(candidate.archive),report.archiveSha256);
+ assert.equal(packageHost(join(directory,'rebuild'),{browserLocal:true}).archiveSha256,report.archiveSha256,'Candidate changed while testing');
+ assert(report.jobs.every(job=>job.passed),'One or more isolated checks failed');
+ report.status='ISOLATED_PASS';
+}catch(e){report.status='FAIL';report.error=e.message;process.exitCode=1;}
+finally{report.finished=new Date().toISOString();save();console.log(JSON.stringify({status:report.status,error:report.error,report:file,archiveSha256:report.archiveSha256}));}

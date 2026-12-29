@@ -586,7 +586,7 @@ if(!p){
  },isReturnSlotCurrent,kind:'chatgpt',async start(options){
   stop();navigationPhase='not-scanned';delivery=emptyDelivery();cursorRestarts=0;const b=options?.binding,observing=options?.phase==='observation';if(options?.phase!==undefined&&!observing)throw Error('invalid-adapter-phase');if(!b||!observing&&typeof options.emit!=='function'||typeof b.documentToken!=='string'||typeof b.producerToken!=='string'||typeof b.browserDocumentId!=='string'||!Number.isSafeInteger(b.routeEpoch)||b.routeEpoch<0||b.origin!==new URL(document.location.href).origin||!Number.isFinite(Date.parse(b.expiresAt))||now()>=Date.parse(b.expiresAt))throw Error('invalid-host-binding');
   binding=Object.freeze({...b});observationOnly=observing;emit=observing?null:options.emit;ingestionPass=!observing&&typeof options.ingestionPass==='function'?options.ingestionPass:null;epoch=b.routeEpoch;seq=0;surfaceSnapshotEpoch=surfaceEpoch;url=document.location.href;stopped=false;
-  discovery=createSurfaceDiscovery({document,binding,urlPolicy,profile,isOwnedMask,withNativeReading,priorityConversationId,retainControls:!observing,elapsedNow});bodyDiscovery=profile.currentBody?createCurrentBodyDiscovery({document,urlPolicy,profile,isOwnedMask}):null;
+  discovery=createSurfaceDiscovery({document,binding,urlPolicy,profile,isOwnedMask,isOwnedSurface,withNativeReading,priorityConversationId,retainControls:!observing,elapsedNow});bodyDiscovery=profile.currentBody?createCurrentBodyDiscovery({document,urlPolicy,profile,isOwnedMask}):null;
   if(observing){
    observationStarted=elapsedNow();observationLifetime=Date.parse(b.expiresAt)-now();
    if(!Number.isFinite(observationStarted)||observationLifetime<=0||observationLifetime>20000){stop();throw Error('invalid-host-binding');}

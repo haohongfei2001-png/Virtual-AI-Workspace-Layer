@@ -1,2 +1,30 @@
-:root{color-scheme:light dark;font:14px/1.6 system-ui,sans-serif}body{box-sizing:border-box;width:300px;margin:0;padding:18px;overflow-wrap:anywhere}h1{font-size:18px;margin:0 0 12px}p{margin:8px 0}.note{font-size:12px;opacity:.75}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-#diagnostic-summary{margin:12px 0;padding:10px 0;border-block:1px solid color-mix(in srgb,currentColor 18%,transparent)}#diagnostic-summary h2{font-size:12px;margin:0 0 6px}#diagnostic-summary p{font:11px/1.5 ui-monospace,monospace;margin:5px 0}
+:root{
+ color-scheme:light dark;
+ font:13px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+ --ink:light-dark(#212322,#f1f1ef);
+ --muted:light-dark(#626663,#b5b8b6);
+ --line:light-dark(#e2e5e3,#414342);
+ --fill:light-dark(#f5f6f5,#292b2a);
+ --paper:light-dark(#fff,#1b1c1b);
+}
+*{box-sizing:border-box}
+body{margin:0;width:356px;padding:18px 20px;color:var(--ink);background:var(--paper);overflow-wrap:anywhere}
+h1{font-size:17px;letter-spacing:.035em;line-height:24px;display:flex;align-items:center;gap:11px;margin:0 0 12px}
+h1::before{content:"";width:7px;height:7px;border-radius:2px;background:currentColor;box-shadow:9px 0,0 9px,9px 9px;margin:0 9px 9px 0}
+p{margin:7px 0}
+#status{font-size:14px;font-weight:500}
+.note{font-size:12px;color:var(--muted)}
+#local-actions:not(:empty){margin:14px 0 16px;padding-top:6px;border-top:1px solid var(--line)}
+button,summary{font:inherit;cursor:pointer;color:inherit}
+button{width:100%;min-height:34px;padding:7px 10px;border:1px solid transparent;border-radius:9px;background:var(--fill);white-space:normal;overflow-wrap:anywhere;margin-top:6px}
+#local-actions button:first-of-type{background:var(--ink);color:var(--paper)}
+button:hover:enabled{border-color:var(--muted)}
+button:active:enabled{opacity:.82}
+button:disabled{cursor:default;opacity:.5}
+:focus-visible{outline:2px solid light-dark(#235db7,#88b9ff);outline-offset:2px}
+#diagnostic-summary{margin:12px 0;padding:10px 12px;border-radius:10px;background:var(--fill)}
+h2{font-size:12px;font-weight:600;margin:0 0 6px}
+#diagnostic-summary p,pre{font:11px/1.55 ui-monospace,SFMono-Regular,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);margin:4px 0}
+details{border-top:1px solid var(--line);margin-top:12px;padding:7px 0 0}
+summary{font-size:12px;padding:4px 0}
+@media(forced-colors:active){button,#diagnostic-summary{border:1px solid ButtonText}}

@@ -15,6 +15,64 @@ const visible=(document,node)=>{
  }return true;
 };
 const oneVisible=(document,root,selector,exclude=null)=>{const nodes=root.querySelectorAll(selector);if(nodes.length>8)return null;const found=[...nodes].filter(node=>visible(document,node)&&(!exclude||!node.closest(exclude)));return found.length===1?found[0]:null;};
+// One clipping rule for row discovery, membership witnesses and retained
+// title handles. Guard before touching the title text, even on a rescan.
+export function navigationVisible(document,node,reject=()=>false){
+ if(!node?.isConnected||node.ownerDocument!==document)return reject(2);
+ if(!node.getClientRects().length)return reject(1);
+ const win=document.defaultView,rect=node.getBoundingClientRect();
+ let left=Math.max(0,rect.left),right=Math.min(win.innerWidth,rect.right);
+ let top=Math.max(0,rect.top),bottom=Math.min(win.innerHeight,rect.bottom),depth=0;
+ if(right<=left||bottom<=top)return reject(0,rect);
+ for(let parent=node;parent;parent=parent.parentElement){
+  if(++depth>64)return reject(3);
+  if(parent.hidden||parent.getAttribute('aria-hidden')==='true')return reject(4);
+  const style=win.getComputedStyle(parent);
+  if(style.display==='none')return reject(5);
+  if(style.visibility!=='visible')return reject(6);
+  if(Number(style.opacity)===0)return reject(7);
+  if(parent===node)continue;
+  const clipX=['hidden','clip','scroll','auto'].includes(style.overflowX);
+  const clipY=['hidden','clip','scroll','auto'].includes(style.overflowY);
+  if(!clipX&&!clipY)continue;
+  const box=parent.getBoundingClientRect();
+  if(clipX){left=Math.max(left,box.left);right=Math.min(right,box.right);}
+  if(clipY){top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);}
+  if(right<=left||bottom<=top)return reject(parent===document.body?8:parent===document.documentElement?9:10,box,style);
+ }
+ return node.checkVisibility?.({contentVisibilityAuto:true})===false?reject(6):true;
+}
+
+// Only a profile with an explicit current-state grammar may enter this path.
+// The observed desktop destination menu does not have one. Its ordinary links
+// remain reachable as UNKNOWN. Exclude similarly named destinations, pending
+// edits and hidden or disabled controls from the reconstructed radio grammar.
+export function checkedNoProject(document,profile,menu,conversationId,optionState){
+ try{
+  if(!menu||!profile.noneLabel||!profile.menuConversationIdAttribute||
+     menu.getAttribute(profile.menuConversationIdAttribute)!==conversationId||!visible(document,menu))return false;
+  const options=menu.querySelectorAll('input[type="radio"]');
+  if(!options.length||options.length>256)return false;
+  let choice=null;
+  for(const option of options){
+   const label=option.parentElement;
+   // A second observation of changed .checked cannot certify a committed
+   // move even if the page changed that property without an input event.
+   if(!optionState.has(option))optionState.set(option,option.checked);
+   if(option.name!=='project'||optionState.get(option)!==option.checked||label?.tagName!=='LABEL'||
+      label.children.length!==1||label.control!==option)return false;
+   if(label.textContent.trim()!==profile.noneLabel){
+    if(option.checked)return false;
+    continue;
+   }
+   if(choice||!option.checked||option.matches(':disabled')||option.closest('[inert],[aria-disabled="true"],[contenteditable]'))return false;
+   if(!visible(document,label)||!navigationVisible(document,option))return false;
+   choice=option;
+  }
+  return !!choice;
+ }catch{return false;}
+}
+
 export function profileElement(document,profile,selector,route=null){
  try{
   let root=document;
@@ -47,15 +105,30 @@ export function profileElement(document,profile,selector,route=null){
 
 // This observed native row has two separate text fields. Read only the first
 // text-only DIV; missing/hidden/changed structure never falls back to preview.
-export function observedProjectListTitle(document,node,root,onReject=()=>{}){
+export function observedProjectListTitle(document,node,root,onReject=()=>{},admitted=null){
  let stage=1;try{
   if(node.closest(projectExcluded)||node.tagName!=='A'||node.parentElement?.tagName!=='LI'||node.parentElement.parentElement?.tagName!=='OL'||node.parentElement.parentElement.parentElement?.tagName!=='SECTION'||node.parentElement.parentElement.parentElement.parentElement!==root||node.children.length!==1){onReject(stage);return null;}
   stage=2;const wrapper=node.firstElementChild;if(wrapper.tagName!=='DIV'||wrapper.children.length!==2){onReject(stage);return null;}
   stage=3;const leaf=wrapper.firstElementChild;
   if(leaf.closest(projectExcluded)||leaf.tagName!=='DIV'||wrapper.lastElementChild.tagName!=='DIV'||leaf.children.length){onReject(stage);return null;}
-  stage=4;if(!visible(document,leaf)){onReject(stage);return null;}
+  stage=4;if(admitted?(!admitted(node)||!admitted(leaf)):!visible(document,leaf)){onReject(stage);return null;}
   stage=5;const text=(leaf.textContent??'').trim();if(!text||text.length>200){onReject(stage);return null;}return {nativeTitle:text,titleState:'exact'};
  }catch{onReject(6);return null;}
+}
+
+// In restored native reading the mounted workspace can remain immediately
+// before the panel. Both shell and closed switch must still be registered
+// objects. A matching ID, marker, hidden sibling or sidebar is not enough.
+function closedWorkspaceBefore(document,root,isOwnedSurface){
+ const shell=root.previousElementSibling;
+ if(shell?.tagName!=='SECTION'||isOwnedSurface(shell)!==true||shell.nextSibling!==root||
+    shell.hasAttribute('data-va-sidebar-slot')||document.defaultView.getComputedStyle(shell).display!=='none')return false;
+ const token=shell.getAttribute('data-va-owned'),button=shell.firstElementChild;
+ if(!token||shell.id!==token+'_workspace'||shell.childNodes.length!==2||button?.tagName!=='BUTTON'||
+    shell.lastElementChild?.tagName!=='IFRAME'||button.getAttribute('popovertargetaction')!=='hide')return false;
+ const exit=button.popoverTargetElement;
+ return !!exit&&exit.id===shell.id+'_exit'&&exit.parentElement===document.body&&isOwnedSurface(exit)===true&&
+  exit.getAttribute('popover')==='manual'&&!exit.matches(':popover-open')&&exit.getAttribute('data-va-owned')===token;
 }
 
 // A bounded relationship witness inside the observed Project panel. Neither
@@ -63,7 +136,7 @@ export function observedProjectListTitle(document,node,root,onReject=()=>{}){
 // At least one actual member link must repeat that P; conflicting containers,
 // ambiguous/hidden panels and non-chat tabs leave all membership UNKNOWN.
 // This is a DOM proposal, never an account/Workspace or C2 receipt.
-export function observedProjectAssociation(document,profile,urlPolicy,root){
+export function observedProjectAssociation(document,profile,urlPolicy,root,admitted=null,isOwnedSurface=()=>false){
  try{
   if(profile.memberAssociation!=='route-linked-project-panel-v1')return null;
   const route=urlPolicy.parse(document.location.href);
@@ -79,7 +152,8 @@ export function observedProjectAssociation(document,profile,urlPolicy,root){
   if(!leaf||!visible(document,leaf))return null;
   const nativeTitle=(leaf.textContent??'').trim();if(!nativeTitle||nativeTitle.length>200)return null;
   const list=root.parentElement,tabs=list?.querySelectorAll('[role="tablist"]');
-  if(list?.children.length!==2||list.lastElementChild!==root||tabs?.length!==1||!visible(document,tabs[0]))return null;
+  if(list?.lastElementChild!==root||tabs?.length!==1||!list.firstElementChild.contains(tabs[0])||!visible(document,tabs[0]))return null;
+  if(list.children.length!==2&&(list.children.length!==3||!closedWorkspaceBefore(document,root,isOwnedSurface)))return null;
   const selected=tabs[0].querySelectorAll('[role="tab"][aria-selected="true"]');
   if(selected.length!==1||!visible(document,selected[0]))return null;
   // A selected tab beside a stale panel is not a membership witness. Prove
@@ -97,9 +171,16 @@ export function observedProjectAssociation(document,profile,urlPolicy,root){
   for(const li of ol.children){
    if(li.tagName!=='LI')return null;
    const anchors=li.querySelectorAll(':scope > a[href]');if(anchors.length!==1)return null;
-   const anchor=anchors[0],member=urlPolicy.parse(anchor.getAttribute('href'));
-   if(member.kind!=='conversation'||!observedProjectListTitle(document,anchor,root))return null;
-   if(member.containerHint!==null){if(member.containerHint!==route.projectId)return null;linked??=anchor;}
+   const anchor=anchors[0];
+   if(admitted&&!admitted(anchor))continue;
+   const member=urlPolicy.parse(anchor.getAttribute('href'));
+   if(member.kind!=='conversation')return null;
+   // Check sampled containers for contradictions, but only read the title of a
+   // qualified, visible witness. Each remaining row proves its own title when
+   // sampled. One clipped or unavailable sibling cannot erase a valid project.
+   if(member.containerHint===null)continue;
+   if(member.containerHint!==route.projectId)return null;
+   if(!linked&&observedProjectListTitle(document,anchor,root,undefined,admitted))linked=anchor;
   }
   if(!linked)return null;
   return {projectId:route.projectId,nativeTitle,navigationURL:route.navigationURL,nodes:[main,root,title,selected[0],linked],key:JSON.stringify([route.projectId,nativeTitle,linked.getAttribute('href')])};

@@ -168,8 +168,43 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
     }
     textBatch.length=0;batchNodes=0;return true;
    };
+   // A transcript often has thousands of adjacent, single-text inline
+   // leaves. A Range around whole siblings contains each selected element's
+   // border boxes AND each text rectangle (CSSOM View). This avoids one
+   // forced element geometry query per token. Never coalesce different
+   // parents, descendants, generated paint, shadow hosts or partial leaves.
+   // Keep the slow path for all intersecting or uncertain batches.
+   const simpleLeaf=n=>n?.localName==='span'&&!n.shadowRoot&&n.firstChild?.nodeType===3&&n.firstChild===n.lastChild;
+   const noGeneratedPaint=n=>{
+    const before=win.getComputedStyle(n,'::before').content;
+    if(before!=='none'&&before!=='normal')return false;
+    const after=win.getComputedStyle(n,'::after').content;
+    return after==='none'||after==='normal';
+   };
+   let detailedThrough=null;
+   const skipTextLeaves=first=>{
+    let last=first,count=1;
+    while(count<128&&simpleLeaf(last.nextSibling)){last=last.nextSibling;count++;}
+    detailedThrough=last;
+    if(count<4)return false;
+    range.setStartBefore(first);range.setEndAfter(last);
+    const {x,y,width,height}=range.getBoundingClientRect();
+    if(![x,y,width,height].every(Number.isFinite)||width<0||height<0||!(y>=r.y+r.height||y+height<=r.y))return false;
+    for(let leaf=first;;leaf=leaf.nextSibling){
+     if(!withinBudget()||!noGeneratedPaint(leaf))return false;
+     if(leaf===last)break;
+    }
+    detailedThrough=null;
+    walker.currentNode=last;
+    return true;
+   };
    do{
     if(!withinBudget()){stage='reading-paint-budget';return reject();}
+    if(!detailedThrough&&node!==readingRoot&&simpleLeaf(node)&&simpleLeaf(node.nextSibling)){
+     if(!flushText())return reject();
+     if(skipTextLeaves(node)){node=afterSubtree();continue;}
+    }
+    if(node===detailedThrough)detailedThrough=null;
     if(node!==readingRoot&&node.nodeType===1&&node.firstElementChild&&containedOutsideBand(node)){if(!flushText())return reject();node=afterSubtree();continue;}
     if(node.nodeType===1){
      if(node.shadowRoot||node.localName?.includes('-')){stage='reading-paint-opaque';return reject();}

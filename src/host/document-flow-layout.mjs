@@ -128,7 +128,45 @@ export function isSameNativeLayout(plan) {
  }catch{return false;}
 }
 
-export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()=>false,onRefused=()=>{},onDiagnostic=null,diagnosticScope='all'}={}) {
+// A Project panel can lend its existing row to an adjacent frame. The
+// adapter has already checked the panel, scrollport, clipping, other paint
+// and controls. Do not flatten the parent chain or grant it layout ownership.
+function projectPanelSlot(inspection,doc) {
+ const {workspaceFlow:flow,reading,readingViewport:port,protectedRegions}=inspection;
+ if(!flow||flow.panel!==reading||flow.viewport!==port||reading.getAttribute('role')!=='tabpanel'||
+    !port.contains(reading)||!reading.id||!reading.parentElement||reading.contains(doc.activeElement))return null;
+ const tabs=protectedRegions.find(n=>n.getAttribute('role')==='tablist');
+ const selected=tabs?.querySelectorAll('[role=tab][aria-selected="true"]');
+ const tab=selected?.length===1?selected[0]:null;
+ const proof={parent:reading.parentElement,port,tab,tabs,tabId:tab?.id,panelId:reading.id,chatsCurrent:flow.chatsCurrent};
+ if(!panelPairCurrent(proof,reading,doc))return null;
+ const win=doc.defaultView,b=port.getBoundingClientRect(),r=reading.getBoundingClientRect();
+ const bottom=Math.min(win.innerHeight,b.top+port.clientTop+port.clientHeight);
+ const height=Math.floor(bottom-r.top)-16;
+ if(!Number.isFinite(height)||height<96||r.width<160||r.top<0||port.scrollTop!==0)return null;
+ return {...proof,height};
+}
+
+function panelPairCurrent(a,reading,doc){
+ const {tab,tabs,tabId,panelId}=a,escape=doc.defaultView.CSS?.escape;
+ if(!tab?.isConnected||!tabs?.isConnected||typeof escape!=='function'||
+    [tabId,panelId].some(id=>!id||id.length>256||/[\s\u0000-\u001f\u007f]/u.test(id)))return false;
+ const selected=tabs.querySelectorAll('[role=tab][aria-selected="true"]');
+ return tabs.getAttribute('role')==='tablist'&&selected.length===1&&selected[0]===tab&&
+  tab.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&
+  tab.id===tabId&&reading.id===panelId&&reading.getAttribute('role')==='tabpanel'&&
+  tab.getAttribute('aria-controls')===panelId&&reading.getAttribute('aria-labelledby')===tabId&&
+  doc.querySelectorAll('#'+escape(tabId)).length===1&&doc.querySelectorAll('#'+escape(panelId)).length===1&&
+  a.chatsCurrent?.()===true;
+}
+
+function samePanelSlot(plan){
+ const a=plan.panelSlot;
+ return !a||(a.parent===plan.reading.parentElement&&a.port.contains(a.parent)&&a.port===plan.root&&
+  panelPairCurrent(a,plan.reading,plan.document));
+}
+
+export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()=>false,onRefused=()=>{},onDiagnostic=null,diagnosticScope='all',allowPanelSlot=false}={}) {
  const evidence={kind:'unknown',phase:'inspection',detail:'inspection',node:null,root:null,visited:0};
  const diagnose=reason=>{
   if(typeof onDiagnostic!=='function')return;
@@ -187,6 +225,7 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
    if(!retainedBoundary(member,doc))return reject('native-flow-branch-paint','retained-box',node,'retained-paint');
    retainedMembers.push(member);return true;
   }
+  let panelSlot=null;
   function walk(node){
    if(++count>128)return reject('native-flow-capacity','node-capacity',node);
    if(!node.isConnected||node.ownerDocument!==doc)return reject('native-flow-regions','detached',node);
@@ -201,7 +240,12 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
    const style=win.getComputedStyle(node);
    // A tag name alone is not a licence to remove a native layout box. Root
    // ownership is explicit; intermediate overrides require the package seam.
-   if(node!==root&&style.display!=='contents'&&!declaredShells.has(node))return reject('native-flow-wrapper-paint','wrapper-seam',node);
+   if(node!==root&&style.display!=='contents'&&!declaredShells.has(node)){
+    // Only an independently proved native Project row is eligible. The
+    // diagnostic build continues to report the original grid refusal.
+    if(allowPanelSlot&&kind==='project'&&root===inspection.readingViewport&&!panelSlot)panelSlot=projectPanelSlot(inspection,doc);
+    if(!panelSlot)return reject('native-flow-wrapper-paint','wrapper-seam',node);
+   }
    if(node!==root&&style.display==='contents')nativeContents.push(node);
    else if(node!==root)patchedShells.push(node);
    records.push({node,parent:node.parentElement,attrs:attrs(node)});
@@ -214,6 +258,16 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
   }
   const walked=walk(root);evidence.visited=count;
   if(!walked)return refuse(failure??'native-flow-uncovered-branch');
+  if(panelSlot){
+   // No wrapper becomes display:contents. Preserve all native columns and
+   // margins. Reject layout owners that could reposition an adjacent row.
+   for(const n of patchedShells){
+    const s=win.getComputedStyle(n);
+    if(!['static','relative'].includes(s.position)||s.cssFloat!=='none'||!['block','flow-root','flex'].includes(s.display)||
+       s.display==='flex'&&(s.flexDirection!=='column'||s.flexWrap!=='nowrap'))return refuse('native-flow-wrapper-paint','wrapper-seam',n);
+   }
+   patchedShells.length=0;
+  }
   const missing=leaves.find(n=>!records.some(r=>r.node===n));if(missing)return refuse('native-flow-uncovered-branch','leaf-uncovered',missing);
   if(composer!==nativeComposer)records.push({node:nativeComposer,parent:nativeComposer.parentElement,attrs:attrs(nativeComposer)});
   // Headers outside the flow root are never laid out by us, but remain part
@@ -228,7 +282,7 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
   evidence.phase='geometry';if(!coordinates)return refuse('native-flow-geometry','geometry',root);
   const readingChain=[];for(let node=reading;node&&node!==doc.documentElement;node=node.parentElement){if(readingChain.length>=64)return refuse('native-flow-regions','reading-chain',node);readingChain.push({node,parent:node.parentElement});}
   evidence.phase='complete';evidence.detail='accepted';evidence.node=null;diagnose('none');
-  return Object.freeze({kind,root,reading,composer,nativeComposer,nativeComposerChain,externalSeam,header,leaves,protectedNodes,protectedRegions,shells,patchedShells,nativeContents,records,nativeChildren,nativeControls,nativeShadowCandidates:nativeControls.shadowCandidates,inactiveMarkers,retainedMembers,flowOrder,markerViewport,focusViewport,readingChain,nativeReadingCurrent:inspection.nativeReadingCurrent,
+  return Object.freeze({kind,panelSlot,root,reading,composer,nativeComposer,nativeComposerChain,externalSeam,header,leaves,protectedNodes,protectedRegions,shells,patchedShells,nativeContents,records,nativeChildren,nativeControls,nativeShadowCandidates:nativeControls.shadowCandidates,inactiveMarkers,retainedMembers,flowOrder,markerViewport,focusViewport,readingChain,nativeReadingCurrent:inspection.nativeReadingCurrent,
    headerInside,document:doc,url:doc.location.href,regionEpoch:inspection.regionEpoch,isOwnedSurface,
    ...coordinates});
  }catch{evidence.phase='exception';return refuse('native-flow-check-failed','exception',null);}
@@ -245,7 +299,7 @@ function sameExternalSeam(plan){
 }
 export function isSameNativeStructure(plan,{allowPresentationChange=false,anchorsOnly=false}={}){
  try {
-  if(!plan||plan.document.location.href!==plan.url||!sameExternalSeam(plan))return false;
+  if(!plan||plan.document.location.href!==plan.url||!samePanelSlot(plan)||!sameExternalSeam(plan))return false;
   const anchors=plan.nativeComposerChain.every(({node,parent})=>node.isConnected&&node.ownerDocument===plan.document&&node.parentElement===parent)&&plan.records.every(({node,parent,attrs:before})=>node.isConnected&&node.ownerDocument===plan.document&&node.parentElement===parent&&attrs(node).every((value,i)=>allowPresentationChange&&i<2||value===before[i]))&&
    plan.nativeContents.every(node=>plan.document.defaultView.getComputedStyle(node).display==='contents')&&
    (!plan.focusViewport||isNativeScrollRegion(plan.focusViewport,'native-scroll-region',plan.document));
@@ -298,6 +352,14 @@ export function flowLayoutRules(plan,{id,exitId,workspaceId}) {
  // separate active selector still conceals private content for native layers.
  const geometry=`:is(${active},body:has(#${exitId}:popover-open[data-va-gesture="${id}"]))`;
  const select=(name)=>`${geometry} [data-va-flow-${name}="${id}"]`;
+ if(plan.panelSlot){
+  // Preserve the DOM tree and native controls. The empty switch is the
+  // only condition for the mask, including during shutdown without JS.
+  return `${select('reading')}{visibility:hidden!important;interactivity:inert!important;min-height:0!important;height:0!important;overflow:clip!important;pointer-events:none!important}
+:where(${geometry}) #${workspaceId}{display:flex!important;visibility:hidden!important;flex:none!important;min-width:0!important;width:100%!important;height:${plan.panelSlot.height}px!important}
+:where(${active}) #${workspaceId}{visibility:visible!important}
+`;
+ }
  const workspaceRow=plan.flowOrder.indexOf(plan.reading)+1,composerRow=plan.flowOrder.indexOf(plan.composer)+1;
  const rows=plan.flowOrder.map(node=>node===plan.reading?'minmax(96px,1fr)':'auto').join(' ');
  // Follow the existing containing block horizontally, including native NAV
@@ -327,7 +389,7 @@ export function validateCriticalLayout(plan,{workspace,nativeControls=[],nativeS
  const refuse=(reason,geometry=[])=>{try{onRefused(reason,geometry);}catch{}return false;};
  try{
   const doc=plan.document,win=doc.defaultView;
-  if(!workspace?.isConnected||workspace.parentElement!==plan.root||!plan.composer.isConnected||!plan.header.isConnected||nativeControls.length>128)return refuse('structure');
+  if(!workspace?.isConnected||workspace.parentElement!==(plan.panelSlot?.parent??plan.root)||!plan.composer.isConnected||!plan.header.isConnected||nativeControls.length>128)return refuse('structure');
   if(!sameExternalSeam(plan)||!plan.nativeComposerChain.every(({node,parent})=>node.isConnected&&node.ownerDocument===doc&&node.parentElement===parent))return refuse('external-seam');
   if(nativeShadowCandidates.length>4096||nativeShadowCandidates.some(node=>node.isConnected&&node.shadowRoot))return refuse('shadow-root');
   if(win.getComputedStyle(plan.root).position!==plan.rootPosition)return refuse('root-position');
@@ -335,6 +397,18 @@ export function validateCriticalLayout(plan,{workspace,nativeControls=[],nativeS
   if(!positive(board)||!positive(form))return refuse('workspace-composer-empty');
   if(board.width<160||board.height<96)return refuse('workspace-minimum');
   if(board.y<0||board.x<0||board.x+board.width>win.innerWidth+1||board.y+board.height>win.innerHeight+1)return refuse('workspace-viewport');
+  if(plan.panelSlot){
+   const slot=plan.panelSlot,port=rect(slot.port),css=win.getComputedStyle(plan.reading);
+   if(!samePanelSlot(plan)||workspace.nextElementSibling!==plan.reading||css.visibility!=='hidden'||css.interactivity!=='inert'||
+      board.x<port.x-1||board.x+board.width>port.x+port.width+1||board.y<port.y-1||board.y+board.height>port.y+port.height+1||
+      plan.protectedRegions.some(n=>overlaps(board,rect(n))))return refuse('retained-overlap');
+   const frame=workspace.querySelector('iframe');
+   if(!frame||!positive(rect(frame)))return refuse('surface-integrity');
+   if(win.getComputedStyle(workspace).visibility==='visible'){
+    const f=rect(frame);
+    for(const [x,y] of [[.1,.2],[.5,.5],[.9,.8]])if(doc.elementFromPoint(f.x+f.width*x,f.y+f.height*y)!==frame)return refuse('control-hit');
+   }
+  }
   if(form.y+form.height>win.innerHeight+1)return refuse('composer-viewport');
   if(overlaps(board,form))return refuse('workspace-composer-overlap');
   if(plan.composer!==plan.nativeComposer){
@@ -383,7 +457,7 @@ export function validateActiveLayout(plan,{workspace,style,styleText,exit,isOwne
  const refuse=(reason,geometry=[])=>{try{onRefused(reason,geometry);}catch{}return false;};
  try {
   const doc=plan.document;
-  if(!isSameNativeRegions(plan)||!style?.isConnected||style.textContent!==styleText||!exit?.matches(':popover-open')||!workspace?.isConnected||workspace.parentElement!==plan.root||!isOwnedSurface(workspace)||hasNativeLayer(doc)||!workspace.querySelector('iframe'))return refuse('active-structure');
+  if(!isSameNativeRegions(plan)||!style?.isConnected||style.textContent!==styleText||!exit?.matches(':popover-open')||!workspace?.isConnected||workspace.parentElement!==(plan.panelSlot?.parent??plan.root)||!isOwnedSurface(workspace)||hasNativeLayer(doc)||!workspace.querySelector('iframe'))return refuse('active-structure');
   // Only a layout event or explicit presentation request enumerates controls.
   // The activity watch uses this bounded set; it does not scan native subtrees.
   const snapshot=controlSnapshot(plan);if(!snapshot)return refuse('control-snapshot');

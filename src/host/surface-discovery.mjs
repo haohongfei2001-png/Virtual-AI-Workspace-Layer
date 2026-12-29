@@ -1,4 +1,4 @@
-import {profileElement,observedProjectListTitle,observedProjectAssociation} from './native-surface-boundary.mjs';
+import {profileElement,observedProjectListTitle,observedProjectAssociation,navigationVisible,checkedNoProject} from './native-surface-boundary.mjs';
 import {createBoundedHandleRegistry} from './bounded-handle-registry.mjs';
 import {exactHostRecord} from './contract.mjs';
 
@@ -17,7 +17,7 @@ export const LEGACY_SURFACE_PROFILE = Object.freeze({
   controls:'a[href],button',conversationControls:'a[href]',noneLabel:'No project',maxCandidates:256,
 });
 
-export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGACY_SURFACE_PROFILE,isOwnedMask=()=>false,withNativeReading=()=>null,priorityConversationId=()=>null,retainControls=true,elapsedNow=()=>performance.now()}={}) {
+export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGACY_SURFACE_PROFILE,isOwnedMask=()=>false,isOwnedSurface=()=>false,withNativeReading=()=>null,priorityConversationId=()=>null,retainControls=true,elapsedNow=()=>performance.now()}={}) {
   if(!document?.defaultView || typeof binding?.documentToken !== 'string' || !Number.isSafeInteger(binding.routeEpoch) || typeof urlPolicy?.parse !== 'function') throw Error('invalid-surface-discovery-context');
   const instance=document.defaultView.crypto.randomUUID();
   let stopped=false,routeEpoch=binding.routeEpoch,regionEpoch=0,sequence=0;
@@ -25,11 +25,21 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
   let byNode=new WeakMap(),lookupComplete=true;const detached=new Set();
   const byId=createBoundedHandleRegistry({now:elapsedNow,onEvict:(_id,entry)=>{const node=entry.node.deref();if(node&&byNode.get(node)===entry)byNode.delete(node);lookupComplete=false;}});
   const roots=new Map(),pages=new WeakMap();let watched=[],summary=null;
+  // Unsaved radio edits are intentions only. A freshly rendered native menu
+  // supplies new option nodes. Do not carry an editing flag into that menu.
+  const optionState=new WeakMap();
+  const onMenuEdit=event=>{
+    const option=event.target;
+    if(option?.closest?.(profile.regions.moveMenu)&&option.type==='radio')optionState.set(option,null);
+  };
+  const hasMoveMenu=!!(profile.regions.moveMenu&&profile.menuConversationIdAttribute&&profile.noneLabel);
+  if(hasMoveMenu)document.addEventListener?.('input',onMenuEdit,true);
+  const membershipVisible=profile.visibleNavigationOnly?node=>navigationVisible(document,node):undefined;
   const unique = selector => profileElement(document,profile,selector,urlPolicy.parse(document.location.href));
   const isProjectList=regionKind=>!!profile.projectListBoundary&&regionKind==='members';
   const hasMemberAssociation=!profile.projectListBoundary&&typeof profile.memberProjectIdAttribute==='string'&&profile.memberProjectIdAttribute.length>0;
   const fingerprint = (node,root,regionKind) => {
-    if(isProjectList(regionKind)){const label=observedProjectListTitle(document,node,root);return label?JSON.stringify([node.tagName,node.getAttribute('href'),node.getAttribute('role'),label.nativeTitle,node.disabled===true]):null;}
+    if(isProjectList(regionKind)){const label=observedProjectListTitle(document,node,root,undefined,membershipVisible);return label?JSON.stringify([node.tagName,node.getAttribute('href'),node.getAttribute('role'),label.nativeTitle,node.disabled===true]):null;}
     return JSON.stringify([node.tagName,node.getAttribute('href'),node.getAttribute('aria-label'),node.getAttribute('role'),node.textContent,node.disabled===true]);
   };
   const title = (node) => { const text=(node.textContent??'').trim();return text.length>200?{nativeTitle:null,titleState:'over-limit'}:text?{nativeTitle:text,titleState:'exact'}:{nativeTitle:null,titleState:'unavailable'}; };
@@ -38,7 +48,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
   function refreshRoute() { if(document.location.href!==routeURL) { routeURL=document.location.href;routeEpoch++;clearHandles();roots.clear(); } }
   function refreshRoots() {
     for(const [kind,selector] of Object.entries(profile.regions)) {
-      const root=unique(selector),old=roots.get(kind);
+      const root=kind==='moveMenu'&&!hasMoveMenu?null:unique(selector),old=roots.get(kind);
       if(old!==undefined&&old!==root) clearHandles();
       roots.set(kind,root);
     }
@@ -82,21 +92,11 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       const reject=code=>{if(!candidateOnly&&summary)summary.rejected[code]=Math.min(256,summary.rejected[code]+1);return false;};
       if(!node?.isConnected||node.ownerDocument!==document)return reject(2);
       if(!node.getClientRects().length)return reject(1);
-      if(profile.visibleNavigationOnly){
-        const rect=node.getBoundingClientRect();let left=Math.max(0,rect.left),right=Math.min(document.defaultView.innerWidth,rect.right),top=Math.max(0,rect.top),bottom=Math.min(document.defaultView.innerHeight,rect.bottom),depth=0;
-        if(right<=left||bottom<=top){if(!candidateOnly&&!summary.firstOutside.length)summary.firstOutside=[rect.x,rect.y,rect.width,rect.height,document.defaultView.innerWidth,document.defaultView.innerHeight].map(v=>Number.isFinite(v)?Math.max(-65536,Math.min(65536,Math.round(v))):0);return reject(0);}
-        for(let parent=node;parent;parent=parent.parentElement){
-          if(++depth>64)return reject(3);
-          if(parent.hidden||parent.getAttribute('aria-hidden')==='true')return reject(4);
-          const style=document.defaultView.getComputedStyle(parent);
-          if(style.display==='none')return reject(5);
-          if(style.visibility!=='visible')return reject(6);
-          if(Number(style.opacity)===0)return reject(7);
-          if(parent!==node){const box=parent.getBoundingClientRect();if(['hidden','clip','scroll','auto'].includes(style.overflowX)){left=Math.max(left,box.left);right=Math.min(right,box.right);}if(['hidden','clip','scroll','auto'].includes(style.overflowY)){top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);}}
-          if(right<=left||bottom<=top){if(!candidateOnly&&!summary.firstClip.length){const b=parent.getBoundingClientRect();summary.firstClip=[style.display==='contents'?1:0,Math.round(b.width),Math.round(b.height)].map(v=>Math.max(-65536,Math.min(65536,v)));}return reject(parent===document.body?8:parent===document.documentElement?9:10);}
-        }
-        return true;
-      }
+      if(profile.visibleNavigationOnly)return navigationVisible(document,node,(code,box,style)=>{
+        if(!candidateOnly&&code===0&&!summary.firstOutside.length)summary.firstOutside=[box.x,box.y,box.width,box.height,document.defaultView.innerWidth,document.defaultView.innerHeight].map(v=>Number.isFinite(v)?Math.max(-65536,Math.min(65536,Math.round(v))):0);
+        if(!candidateOnly&&code>=8&&!summary.firstClip.length)summary.firstClip=[style.display==='contents'?1:0,Math.round(box.width),Math.round(box.height)].map(v=>Math.max(-65536,Math.min(65536,v)));
+        return reject(code);
+      });
       let depth=0;for(let parent=node;parent;parent=parent.parentElement){
         if(++depth>64||!parent.isConnected||parent.ownerDocument!==document)return false;
         const style=document.defaultView.getComputedStyle(parent);
@@ -126,7 +126,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       if(!parsed&&!(entity==='project'&&node.tagName==='BUTTON')) return null;
       const id=parsed?.kind===entity?(entity==='project'?parsed.projectId:parsed.conversationId):null;
       if(candidateOnly&&id)return null;
-      const label=isProjectList(regionKind)?observedProjectListTitle(document,node,root,code=>{if(!candidateOnly)summary.memberReject[code]=Math.min(256,summary.memberReject[code]+1);}):title(node);if(!label)return null;
+      const label=isProjectList(regionKind)?observedProjectListTitle(document,node,root,code=>{if(!candidateOnly)summary.memberReject[code]=Math.min(256,summary.memberReject[code]+1);},membershipVisible):title(node);if(!label)return null;
       const handle=control(node,root,regionKind,entity,id?JSON.stringify([entity,id,parsed.navigationURL]):null,label.titleState==='exact'?label.nativeTitle:null);
       const target=id?{kind:'resolved',entity,nativeId:id,navigationURL:parsed.navigationURL,liveHandle:handle}:{kind:'live-control',control:handle,navigationURL:null};
       const result={renderKey:id?`${entity}:${id}`:`candidate:${handle.id}`,entity,...label,target,evidence:evidence(regionKind,isProjectList(regionKind)?'title-leaf':'textContent',href?'href':'button')};
@@ -148,7 +148,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       try{summary.memberShape=shape(members.querySelector('li > a[href]'));summary.headingShape=shape(members.closest(profile.projectListBoundary)?.querySelector('h1 > button'));}
       catch{summary.memberShape=[];summary.headingShape=[];}
     }
-    const panelAssociation=!candidateOnly&&members?observedProjectAssociation(document,profile,urlPolicy,members):null;
+    const panelAssociation=!candidateOnly&&members?observedProjectAssociation(document,profile,urlPolicy,members,membershipVisible,isOwnedSurface):null;
     if(!candidateOnly)summary.association=panelAssociation?1:0;
     if(panelAssociation){
       currentProjectId=panelAssociation.projectId;contextNodes=panelAssociation.nodes;contextValue=panelAssociation.key;
@@ -239,9 +239,12 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
     // history has no new observation to publish; do not rewrite its parent.
     if(cursor&&currentProjectId&&candidates.length===1&&candidates[0].renderKey===`project:${currentProjectId}`&&claims.size===0)candidates.length=0;
     const menu=roots.get('moveMenu');
-    if(!candidateOnly&&route.kind==='conversation'&&menu&&visible(menu)&&menu.getAttribute(profile.menuConversationIdAttribute)===route.conversationId) {
-      const checked=[...menu.querySelectorAll('input[type="radio"]:checked')];
-      if(checked.length===1&&visible(checked[0])&&visible(checked[0].closest('label'))&&checked[0].closest('label')?.textContent.trim()===profile.noneLabel) claims.set(route.conversationId,{conversationId:route.conversationId,asserted:'NONE',projectId:null,upstreamRevision:null,evidence:evidence('moveMenu','checked-no-project')});
+    // An explicit current selection is evidence only for a current reference
+    // in this same observation. A candidate route or a menu of destinations
+    // alone never proves NONE, including when the current item is on page two.
+    if(!candidateOnly&&hasMoveMenu&&route.kind==='conversation'&&claims.get(route.conversationId)?.asserted==='UNKNOWN'&&
+       checkedNoProject(document,profile,menu,route.conversationId,optionState)){
+      claims.set(route.conversationId,{conversationId:route.conversationId,asserted:'NONE',projectId:null,upstreamRevision:null,evidence:evidence('moveMenu','checked-no-project')});
     }
     const detachedHandles=[];for(const id of detached){if(detachedHandles.length===512)break;detachedHandles.push(id);detached.delete(id);}
     // A visible DOM slice is not an account-wide or terminal snapshot.
@@ -275,7 +278,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
   const scanCandidatePage=cursor=>readSurface(()=>scanPageCore(cursor,true));
   const scan=()=>scanPage().payload;
   function watchSurface(){
-    const selectors=[...Object.values(profile.regions),profile.sidebarBoundary,profile.projectListBoundary,profile.currentConversationHeader,profile.currentProjectTitle,profile.currentProjectHeader].filter(Boolean);
+    const selectors=[...Object.entries(profile.regions).filter(([kind])=>kind!=='moveMenu'||hasMoveMenu).map(([,selector])=>selector),profile.sidebarBoundary,profile.projectListBoundary,profile.currentConversationHeader,profile.currentProjectTitle,profile.currentProjectHeader].filter(Boolean);
     const watchedMatches=selector=>{
       // A body nav must not invalidate the sidebar on every streamed token.
       // Watch explicit sidebar shells too, so a hidden sibling becoming visible
@@ -361,7 +364,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
     // checks, and never substitutes a different URL or an unseen control.
     let associated=false;
     if([...wanted.values()].some(r=>r.count>1&&r.members===1&&r.titlesAgree)){
-      associated=readSurface(()=>!!observedProjectAssociation(document,profile,urlPolicy,roots.get('members')));
+      associated=readSurface(()=>!!observedProjectAssociation(document,profile,urlPolicy,roots.get('members'),membershipVisible,isOwnedSurface));
     }
     return keys.map(key=>{const result=wanted.get(key),handle=result.count===1?result.handle:associated&&result.members===1&&result.titlesAgree?result.memberHandle:null;return handle?{...handle}:null;});
   }
@@ -384,5 +387,5 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
   }
   return Object.freeze({navigationSummary:()=>summary?structuredClone(summary):null,scan,scanPage,scanCandidatePage,preservePresentationCursor,affectsSurface,getNode:(handle,options={})=>{const node=readSurface(()=>getNode(handle));return options.forDispatch&&!dispatchable(node)?null:node;},resolveLoadedTargets:targets=>readSurface(()=>resolveLoadedTargets(targets)),retainHandles(owner,handles,deadline){return readSurface(()=>{if(stopped||!Array.isArray(handles)||handles.length>256||handles.some(handle=>!getNode(handle)))return false;return byId.retain(owner,handles.map(handle=>handle.id),deadline);});},releaseHandles:owner=>byId.release(owner),handleStats:()=>({...byId.stats(),detached:detached.size,lookupComplete}),captureCandidateIdentity:handle=>readSurface(()=>captureCandidateIdentity(handle)),matchesCandidateIdentity:(...args)=>readSurface(()=>matchesCandidateIdentity(...args)),invalidate({routeEpoch:nextEpoch}={}) {
     if(stopped)return;routeEpoch=Number.isSafeInteger(nextEpoch)&&nextEpoch>routeEpoch?nextEpoch:routeEpoch+1;clearHandles();roots.clear();routeURL=document.location.href;
-  },stop() {stopped=true;clearHandles();roots.clear();}});
+  },stop() {stopped=true;if(hasMoveMenu)document.removeEventListener?.('input',onMenuEdit,true);clearHandles();roots.clear();}});
 }

@@ -105,6 +105,28 @@ export const projectSurfaceFailureReasons=Object.freeze(['profile','history','ma
 
 // Project home has the composer ABOVE the conversation panel. This is a
 // presentation proof only; route/title/DOM never establish scope or membership.
+// Structural eligibility only. Reuse the adapter's route policy without
+// reading row titles, previews or bodies and without granting membership.
+function chatPanelCurrent(doc,reading,policy){
+ const route=policy.parse(doc.location.href);
+ if(route.kind!=='project'||reading.children.length!==1)return false;
+ const section=reading.firstElementChild,list=section?.firstElementChild;
+ if(section?.tagName!=='SECTION'||section.children.length!==1||list?.tagName!=='OL'||
+    !list.children.length||list.children.length>256||reading.querySelector('form,input,textarea,select,[contenteditable]'))return false;
+ let witness=false;
+ for(const row of list.children){
+  if(row.tagName!=='LI')return false;
+  const anchors=row.querySelectorAll(':scope > a[href]');
+  if(anchors.length!==1)return false;
+  const routeToChat=policy.parse(anchors[0].getAttribute('href'));
+  if(routeToChat.kind!=='conversation')return false;
+  if(routeToChat.containerHint===null)continue;
+  if(routeToChat.containerHint!==route.projectId)return false;
+  witness=true;
+ }
+ return witness;
+}
+
 export function inspectNativeProjectSurface({document,profile,urlPolicy,history,header,slot,button=null,isOwnedMask=()=>false,geometry=true,historyPresentation=null,onFailure=()=>{}}){
  let stage='profile',passed=false,clipShape=null;
  try{
@@ -204,7 +226,7 @@ export function inspectNativeProjectSurface({document,profile,urlPolicy,history,
     s.display!=='contents'&&(s.overflowY!=='visible'||s.overflowX!=='visible')||s.scrollSnapType!=='none')flow=false;
   }
   passed=true;return {...regions,readingRect:wideClear?wideRect:readingRect,sidebarRect,returnSlot:safeReturn,
-   workspaceFlow:flow?{viewport,panel:reading,top:Math.max(v.y+viewport.clientTop,h.y+h.height),height:bottom-Math.max(v.y+viewport.clientTop,h.y+h.height)}:null};
+   workspaceFlow:flow?{viewport,panel:reading,chatsCurrent:()=>chatPanelCurrent(document,reading,urlPolicy),top:Math.max(v.y+viewport.clientTop,h.y+h.height),height:bottom-Math.max(v.y+viewport.clientTop,h.y+h.height)}:null};
  }catch{return null;}finally{if(!passed)try{onFailure(stage,stage==='geometry-clip-shape'?clipShape:null);}catch{}}
 }
 

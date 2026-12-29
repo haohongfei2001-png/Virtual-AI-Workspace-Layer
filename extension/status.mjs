@@ -53,6 +53,7 @@ const initializationMessage=initialization?'本次检查：已通过本次工作
 document.getElementById('status').textContent=versionFailure?'本次检查：运行版本未核实或不一致，本次状态与挂载回执未采用。请保留当前回执；不会自动重载或重试。':messages[state]??initializationMessage??layoutMessage??(state.startsWith('foreground-')?'本次检查：前台连续性检查未通过，私人界面已撤回，原生页面保持可用。':null)??(state.startsWith('hello-')?'本次检查：初始文档连接未完成。旧数据保持锁定；原生页面保持可用。':null)??(state.startsWith('surface-')?'本次检查：增强界面暂不可用，原生页面保持可用；本地空间状态见下方。':'本次检查：状态不可用。');
 if(state==='unavailable')document.getElementById('status').textContent+=' 本地检查：'+({timeout:'查询超时。','tab-unavailable':'当前标签不可用。','invalid-reply':'未取得有效本地回复。','transport-error':'内容脚本通信不可用。','tab-query-failed':'当前标签查询失败。','document-query-failed':'当前文档查询失败。','document-unavailable':'当前文档尚未激活。','document-changed':'检查期间文档发生变化；未将旧回复用于新页面。','receiver-unavailable':'本次发送时内容脚本接收端不存在。','receiver-disconnected':'接收端在回复前断开。','tab-closed':'本次发送时标签已关闭。'}[localFailure]??'内容脚本已响应，但会话不可用。');
 const diagnostics=document.getElementById('diagnostic-details');
+const actions=document.getElementById('local-actions')??document.body;
 document.getElementById('status-code').textContent='本次状态码：'+state+(localFailure?'；本地检查：'+localFailure:'');
 const invalidSnapshot=snapshotFailure==='document-changed'?'文档已变化，本次旧回执已丢弃。':snapshotFailure?'文档核验未完成，本次回执未采用。':null;
 document.getElementById('runtime-build').textContent=boot?'运行指纹：'+boot.build:'运行指纹：未核实。'+(invalidSnapshot??'未取得当前文档启动回执；不能用磁盘文件推定运行版本。');
@@ -95,13 +96,13 @@ if(needsLayout){
 }
 
 if(HOST_CONFIG.browserLocal&&state==='hello-transport-unavailable'&&localTarget){
- const retry=document.createElement('button'),result=document.createElement('p');retry.id='reconnect';retry.textContent='重新连接';result.setAttribute('role','status');document.body.append(retry);document.body.append(result);
+ const retry=document.createElement('button'),result=document.createElement('p');retry.id='reconnect';retry.textContent='重新连接';result.setAttribute('role','status');actions.append(retry);actions.append(result);
  retry.addEventListener('click',async()=>{if(retry.disabled)return;retry.disabled=true;const ok=await requestLocalReconnect({tabs:chrome.tabs,webNavigation:chrome.webNavigation,target:localTarget});result.textContent=ok?'已发起重新连接。关闭并重新打开面板可查看结果。':'未确认重连结果。请关闭并重新打开面板查看；不会自动重试。';});
 }
 
 if(HOST_CONFIG.browserLocal){
- const note=document.createElement('p');note.className='note';note.textContent='本页记录可继续使用。恢复本地资料需确认当前账号与空间。';document.body.append(note);
- const result=document.createElement('p');result.setAttribute('role','status');document.body.append(result);let pipelineCurrent=true;
+ const note=document.createElement('p');note.className='note';note.textContent='本页记录可继续使用。恢复本地资料需确认当前账号与空间。';actions.append(note);
+ const result=document.createElement('p');result.setAttribute('role','status');actions.append(result);let pipelineCurrent=true;
  // Surface readiness does not prove a personal binding. Read the existing
  // private control status once; never unlock or infer a grant from a descriptor.
  if(['ready','reading','suspended','dormant'].includes(state)||state.startsWith('layout-')||state.startsWith('surface-')){
@@ -111,8 +112,8 @@ if(HOST_CONFIG.browserLocal){
    result.textContent=r?.ok===true&&typeof r.exists==='boolean'&&r.mode==='personal'?'当前文档的本地空间已解锁；本次无需重复确认。':r?.ok===true&&typeof r.exists==='boolean'&&r.mode==='locked'?(r.exists?'旧私人数据已锁定；当前仅显示即时视图。恢复旧资料需要本人确认当前账号与工作空间。':'当前仅显示即时视图；本人确认后才绑定并保存本地个人空间。'):'当前文档的本地绑定状态未能确认；不会据此解锁旧数据。';
   }catch{result.textContent='当前文档的本地绑定状态未能确认；不会据此解锁旧数据。';}finally{clearTimeout(timer);}
  }
- const unlock=document.createElement('button');unlock.textContent='确认当前账号与工作空间，解锁本地空间';unlock.disabled=!runtimeVerified||state==='frame-blocked';document.body.append(unlock);
- const lock=document.createElement('button');lock.textContent='锁定本地空间';document.body.append(lock);
+ const unlock=document.createElement('button');unlock.textContent='确认当前账号与工作空间，解锁本地空间';unlock.disabled=!runtimeVerified||state==='frame-blocked';actions.append(unlock);
+ const lock=document.createElement('button');lock.textContent='锁定本地空间';actions.append(lock);
  const perform=async action=>{if(action==='unlock'&&(!runtimeVerified||state==='frame-blocked'))return;pipelineCurrent=false;unlock.disabled=true;lock.disabled=true;try{const r=await chrome.runtime.sendMessage({v:1,type:'HOST_LOCAL_SPACE',action});result.textContent=r?.ok?(action==='unlock'?'本地空间已绑定到当前文档。':'旧数据已锁定；关闭面板后可继续即时查看。'):'未能绑定；原生页面与旧数据保持不变。';}catch{result.textContent='连接不可用，未解锁旧数据。';}finally{unlock.disabled=!runtimeVerified||state==='frame-blocked';lock.disabled=false;}};
  unlock.addEventListener('click',()=>void perform('unlock'));lock.addEventListener('click',()=>void perform('lock'));
  // Independent optional read: slow storage must not delay binding status or

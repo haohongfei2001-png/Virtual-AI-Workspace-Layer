@@ -23,7 +23,7 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
  // arbitrary owned node or an attribute copied onto native DOM proves nothing.
  const readingProbeSurface=node=>{try{
   const m=[...mounts.values()].find(m=>m.roles[0]?.node===node),s=m?.roles[0],p=m?.readingProbe;
-  if(!p?.viewport||p.cancelled||open(s)||!intact(m,s)||nativeLayer()||(node.parentElement!==m.plan.root&&!(p.moved&&doc.body===p.body&&node.parentElement===p.body))||s.frame.contentWindow!==p.window||!readingRuleCurrent(m,p.ruleText))return false;
+  if(!p?.viewport||p.cancelled||open(s)||!intact(m,s)||nativeLayer()||(node.parentElement!==(m.plan.panelSlot?.parent??m.plan.root)&&!(p.moved&&doc.body===p.body&&node.parentElement===p.body))||s.frame.contentWindow!==p.window||!readingRuleCurrent(m,p.ruleText))return false;
   return retainedProbeGeometry(s,p);
  }catch{return false;}};
  // Flow can clamp a native scrollport when its reading child becomes a zero
@@ -102,7 +102,7 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
     try{diagnostic?.(report);}catch{}
     try{wrapperDiagnostic?.(report,context);}catch{}
    }:null;
-   const plan=captureNativeBaseline({document:doc,inspection,isOwnedSurface:owned,onRefused:reason=>{refusal=reason;},onDiagnostic,diagnosticScope:diagnostic?'all':'project-wrapper'});
+   const plan=captureNativeBaseline({document:doc,inspection,isOwnedSurface:owned,allowPanelSlot:!wrapperDiagnostic&&!diagnostic,onRefused:reason=>{refusal=reason;},onDiagnostic,diagnosticScope:diagnostic?'all':'project-wrapper'});
    // No owned node, marker, listener or grant exists before this proof. The
    // controller may recheck it after a native layout event under the same lease.
    if(!plan)throw new NativeFlowPreflightError(refusal);
@@ -133,7 +133,8 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
      doc.body.append(exit);
     }
     const [workspace,sidebar]=m.roles;
-    plan.root.insertBefore(workspace.node,plan.root.firstChild);
+    if(plan.panelSlot)plan.panelSlot.parent.insertBefore(workspace.node,plan.reading);
+    else plan.root.insertBefore(workspace.node,plan.root.firstChild);
     const p=inspection.sidebarPlacement;
     if(p)p.parent.insertBefore(sidebar.node,p.before);
     else{
@@ -273,12 +274,13 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
    const ready=()=>doc.location.href===prior.url&&!open(workspace)&&!m.inputPointerActive?.()&&!nativeLayer()&&intact(m,workspace);
    if(typeof inspect!=='function'||!ready())return null;
    const inspection=inspect();if(!ready()||!inspection?.ok)return null;
-   const next=captureNativeBaseline({document:doc,inspection,isOwnedSurface:owned});
+   const next=captureNativeBaseline({document:doc,inspection,isOwnedSurface:owned,allowPanelSlot:!!prior.panelSlot});
    if(!ready()||!next)return null;
    // A replaced landmark needs a new mount/JOIN, not a new interpretation of
    // the old frame grants. Return its fully proved epoch without changing any
    // old marker or baseline; the controller retires this mount before startup.
    if(inspection.regionEpoch!==handle.regionEpoch)return inspection;
+   if(next.panelSlot?.parent!==prior.panelSlot?.parent)return null;
    if(!isSameNativeStructure(prior,{allowPresentationChange:true,anchorsOnly:true})||['root','reading','composer','nativeComposer','header','kind','headerInside'].some(k=>next[k]!==prior[k])||['leaves','shells','patchedShells','nativeContents','protectedNodes'].some(k=>next[k].length!==prior[k].length||next[k].some((node,i)=>node!==prior[k][i])))return null;
    // Island root/visibility changes are layout changes, not new frame/data
    // authority. Re-prove the closed native layout with the exact same native
@@ -343,7 +345,7 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
    if(states[0]&&(doc.activeElement===workspace.button||workspace.button.matches(':active')))return null;
    const slotIntact=()=>workspace.node.childNodes.length===2&&workspace.node.firstChild===workspace.button&&workspace.node.lastChild===frame&&workspace.button.children.length===0&&frame.childNodes.length===0;
    const originalPosition=()=>workspace.node.parentNode===parent&&workspace.node.nextSibling===next;
-   if(states[0]&&(parent!==plan.root||parent===body||!slotIntact()||typeof body?.moveBefore!=='function'||typeof parent?.moveBefore!=='function'))return null;
+   if(states[0]&&(parent!==(plan.panelSlot?.parent??plan.root)||parent===body||!slotIntact()||typeof body?.moveBefore!=='function'||typeof parent?.moveBefore!=='function'))return null;
    const current=()=>mounts.get(handle.id)===m&&m.handle===handle&&m.plan===plan&&workspace.frame===frame&&frame.contentWindow===window&&doc.body===body&&(!states[0]||slotIntact())&&
     m.roles.filter(s=>!s.retired).every(s=>intact(m,s))&&!nativeLayer()&&!m.inputPointerActive?.()&&guard()&&isSameNativeRegions(plan);
    try{if(!current())return null;}catch{return null;}

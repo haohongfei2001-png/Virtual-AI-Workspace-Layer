@@ -74,14 +74,26 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   const owned=e=>e.composedPath().some(n=>n?.getAttribute?.('data-vaiwl-owned')===token);
   const interacting=()=>nativeInteraction!==null||pointers.size>0||keys.size>0||composing||dragging;
   const clearUpdateTimer=()=>{if(updateTimer!==null){win.clearTimeout(updateTimer);updateTimer=null;}};
-  let renderRevision=0,pendingOwnedFocus=null,hiddenLayoutFrame=null;
+  let renderRevision=0,pendingOwnedFocus=null,requestedFocus=null,hiddenLayoutFrame=null;
   function cancelHiddenLayout(){if(hiddenLayoutFrame!==null)win.cancelAnimationFrame?.(hiddenLayoutFrame);hiddenLayoutFrame=null;}
   function restoreHiddenLayout(page,ownerView){
     cancelHiddenLayout();if(!win.requestAnimationFrame)return;
     hiddenLayoutFrame=win.requestAnimationFrame(()=>{hiddenLayoutFrame=null;if(!stopped&&view===ownerView&&roots?.workspace?.scroller===page){layoutCards();resumeOwnedFocus();}});
   }
   const focusNow=()=>win.performance?.now?.()??Date.now();
-  function cancelOwnedFocus(){const pending=pendingOwnedFocus;pendingOwnedFocus=null;if(pending?.raf!=null)win.cancelAnimationFrame?.(pending.raf);}
+  // A queued shortcut owns only its original target. A blur, native input,
+  // newly focused control or replacement presentation wins immediately.
+  function requestWorkspaceFocus(selector,options){
+    const target=roots?.workspace?.shadow.querySelector(selector);if(!target)return;
+    const request={generation:presentationGeneration};requestedFocus=request;
+    queueMicrotask(()=>{
+      if(requestedFocus!==request)return;
+      requestedFocus=null;
+      if(stopped||presentationGeneration!==request.generation||view?.mode!=='workspace'||doc.visibilityState==='hidden'||target.isConnected===false||roots?.workspace?.shadow.querySelector(selector)!==target)return;
+      target.focus(options);
+    });
+  }
+  function cancelOwnedFocus(){requestedFocus=null;const pending=pendingOwnedFocus;pendingOwnedFocus=null;if(pending?.raf!=null)win.cancelAnimationFrame?.(pending.raf);}
   function ownedFocusCurrent(p){return !!p&&!stopped&&snapshot?.scope===p.scope&&view===p.view&&view?.mode===p.mode&&view?.segment===p.segment&&presentationGeneration===p.generation&&JSON.stringify(frameProjection?.viewSession)===p.session&&searchQuery===p.query&&searchTheme===p.theme&&view?.worksetOpen===p.workset&&roots?.[surface?.role]===p.focus.root&&p.focus.root.n.isConnected===true&&doc.hasFocus?.()===true&&doc.visibilityState!=='hidden'&&focusNow()<=p.expires;}
   function resumeOwnedFocus(){
     const pending=pendingOwnedFocus;if(!pending)return;
@@ -304,10 +316,20 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(held){const clamped=Math.min(held.target,Math.max(0,list.scrollHeight-list.clientHeight));if(list.scrollTop===held.applied||list.scrollTop===clamped)return;restoredSidebarScroll.delete(view);}
     view.sidebarScroll=list.scrollTop;
   }
-  function remember(){rememberSidebarScroll(roots?.sidebar?.shadow.querySelector('.themes'));if(view?.mode==='workspace'&&roots?.workspace?.scroller&&roots.workspace.n.style.display!=='none')rememberWorkspaceScroll(roots.workspace.scroller);}
+  // A click, surface switch or pagehide may precede the browser's next scroll
+  // event. Use ordinary scroll guards, including hidden and transient lists.
+  function remember(checkpoint=false){
+    const scroll=view?.scroll,sidebarScroll=view?.sidebarScroll;
+    rememberSidebarScroll(roots?.sidebar?.shadow.querySelector('.themes'));
+    if(view?.mode==='workspace'&&roots?.workspace?.scroller&&roots.workspace.n.style.display!=='none')rememberWorkspaceScroll(roots.workspace.scroller);
+    if(checkpoint&&frameProjection&&!pendingUpdate&&view&&(scroll!==view.scroll||sidebarScroll!==view.sidebarScroll))emitView();
+  }
+  function captureFrameScroll(){
+    if(!stopped&&frameProjection&&!pendingUpdate&&view&&roots&&!nativeSidebar)remember(true);
+  }
   function calibrationEntry(){if(!free()||!roots)return;const objectIds=view.segment===0?['inventory']:[...new Set([...(roots.workspace?.shadow.querySelectorAll('[data-ref-id]')??[])].map(n=>n.dataset.refId))].slice(0,64);onCalibrationEntry({kind:view.segment===0?'foreground':'history',objectIds:objectIds.length?objectIds:['inventory']});}
-  function showWorkspace(notify=true){if(!view)return;advanceNavigationIntent(true);if(!framed)captureFocus();remember();const resetFrame=frameProjection&&(view.worksetOpen||searchQuery!==null||frameWindowsSuspended);view.mode='workspace';view.worksetOpen=false;searchQuery=null;searchTheme=null;if(resetFrame){projectionRequest++;requestFrame();}render();layout();queueMicrotask(()=>roots?.workspace?.shadow.querySelector('.workspace')?.focus({preventScroll:true}));if(view.segment===0)onCurrentWorkspaceEntry();calibrationEntry();if(framed&&notify)onPresentationRequest({kind:'show-workspace'});}
-  function enterReading(notify=true){if(!view)return;advanceNavigationIntent();remember();clearTimePolicyNotice();view.mode='reading';if(!framed){searchQuery=null;searchTheme=null;}layout();if(framed&&notify)onPresentationRequest({kind:'enter-reading'});}
+  function showWorkspace(notify=true){if(!view)return;advanceNavigationIntent(true);if(!framed)captureFocus();remember();const resetFrame=frameProjection&&(view.worksetOpen||searchQuery!==null||frameWindowsSuspended);view.mode='workspace';view.worksetOpen=false;searchQuery=null;searchTheme=null;if(resetFrame){projectionRequest++;requestFrame();}render();layout();requestWorkspaceFocus('.workspace',{preventScroll:true});if(view.segment===0)onCurrentWorkspaceEntry();calibrationEntry();if(framed&&notify)onPresentationRequest({kind:'show-workspace'});}
+  function enterReading(notify=true){if(!view)return;advanceNavigationIntent();remember(true);clearTimePolicyNotice();view.mode='reading';if(!framed){searchQuery=null;searchTheme=null;}layout();if(framed&&notify)onPresentationRequest({kind:'enter-reading'});}
   function openRef(ref,event){if(ref.available===false){event.preventDefault();return;}if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;remember();if(ref.anchor)pendingAnchor={scope:snapshot.scope,ref,anchor:ref.anchor};clearTimePolicyNotice();view.mode='reading';searchQuery=null;searchTheme=null;layout();const same=adapter.isCurrent(ref.nativeUrl);adapter.openNative(ref.nativeUrl,event);if(same){restoreFocus();locateAnchor();}}
   function explainUnavailable(control,message,{label=false}={}){
     const source=frameProjection,scope=snapshot?.scope;control.setAttribute('aria-disabled','true');control.setAttribute('aria-description',[control.getAttribute('aria-description'),message].filter(Boolean).join(' '));
@@ -596,7 +618,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   function themeGlyph(g){const n=node(doc,'span',{class:'theme-glyph','aria-hidden':'true'}),kind=g.icon==null||g.icon==='◇'?defaultIcon(g.name):g.icon;n.dataset.icon=kind??'collection';if(iconPaths[kind])n.innerHTML=svgIcon(kind);else n.textContent=kind??'◇';return n;}
   function locateAnchor(){if(!pendingAnchor||!snapshot||!roots)return;if(pendingAnchor.scope!==snapshot.scope){pendingAnchor=null;return;}if(!adapter.isCurrent(pendingAnchor.ref.nativeUrl))return;const result=adapter.restoreSnippet?.(pendingAnchor.ref,pendingAnchor.anchor);pendingAnchor=null;anchorFeedback=result?.ok?null:'无法唯一定位已保存片段。消息可能已变化，请使用原生搜索。';if(anchorFeedback){roots.sidebar.shadow.querySelector('.anchor-feedback')?.remove();roots.sidebar.shadow.append(node(doc,'p',{class:'anchor-feedback',role:'status'},anchorFeedback));}}
   function showWorkingSet(notify=true){if(!view)return;if(frameProjection&&surface.role==='sidebar'){if(notify)onPresentationRequest({kind:'show-working-set'});return;}remember();if(frameProjection)frameWindowsSuspended=true;view.mode='workspace';view.worksetOpen=true;searchQuery=null;searchTheme=null;frameWorkingSetOffset=0;frameWorkingSetWaiting=!!frameProjection;render();layout();if(frameProjection)requestFrameWorkingSet();if(framed&&notify)onPresentationRequest({kind:'show-working-set'});}
-  function findKnown(theme=null,notify=true){if(!view)return;if(frameProjection&&surface.role==='sidebar'){if(notify)onPresentationRequest({kind:'search-known',themeId:theme});return;}remember();if(frameProjection)frameWindowsSuspended=true;view.mode='workspace';view.worksetOpen=false;searchQuery='';searchTheme=theme;searchCapacity=24;frameSearchOffset=0;frameSearchWaiting=!!frameProjection;render();layout();queueMicrotask(()=>roots?.workspace?.shadow.querySelector('input')?.focus());if(frameProjection)requestFrameSearch();if(framed&&notify)onPresentationRequest({kind:'search-known',themeId:theme});}
+  function findKnown(theme=null,notify=true){if(!view)return;if(frameProjection&&surface.role==='sidebar'){if(notify)onPresentationRequest({kind:'search-known',themeId:theme});return;}remember();if(frameProjection)frameWindowsSuspended=true;view.mode='workspace';view.worksetOpen=false;searchQuery='';searchTheme=theme;searchCapacity=24;frameSearchOffset=0;frameSearchWaiting=!!frameProjection;render();layout();requestWorkspaceFocus('input');if(frameProjection)requestFrameSearch();if(framed&&notify)onPresentationRequest({kind:'search-known',themeId:theme});}
   function closeMenu(focus=true){if(!menu)return;const prior=menu;menu=null;prior.n.remove();prior.trigger.setAttribute('aria-expanded','false');doc.removeEventListener('pointerdown',prior.outside,true);if(focus&&prior.trigger.isConnected)prior.trigger.focus({preventScroll:true});}
   function themeActions(g,head){const trigger=graphic(button((free()?'项目操作 ':'主题操作 ')+g.name,()=>{
       if(menu?.trigger===trigger){closeMenu();return;}closeMenu(false);const popup=node(doc,'div',{class:'menu',role:'menu','aria-label':(free()?'项目操作 ':'主题操作 ')+g.name});
@@ -781,7 +803,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       }page.append(section);
     }else if(searchQuery!==null){
       const search=node(doc,'section',{class:'search'}),top=node(doc,'div',{class:'search-top'}),theme=groups.find(g=>g.id===searchTheme);
-      top.append(node(doc,'strong',{title:theme?.name??(free()?'查找已知项目与聊天':'查找主题与派生名称')},theme?.name??(free()?'查找已知项目与聊天':'查找主题与派生名称')),graphic(button(free()?'关闭已知查找':'关闭派生查找',()=>{searchQuery=null;searchTheme=null;render();queueMicrotask(()=>roots?.workspace?.shadow.querySelector('.workspace')?.focus({preventScroll:true}));}),'close'));search.append(top);
+      top.append(node(doc,'strong',{title:theme?.name??(free()?'查找已知项目与聊天':'查找主题与派生名称')},theme?.name??(free()?'查找已知项目与聊天':'查找主题与派生名称')),graphic(button(free()?'关闭已知查找':'关闭派生查找',()=>{searchQuery=null;searchTheme=null;render();requestWorkspaceFocus('.workspace',{preventScroll:true});}),'close'));search.append(top);
       const input=node(doc,'input',{'aria-label':free()?'已知聊天查找输入':'派生查找输入',placeholder:free()?'输入项目或聊天名称':'输入主题或窗口名称','data-focus-key':'search-input',type:'search'});input.value=searchQuery;
       search.append(input,node(doc,'p',{},free()?'仅查找已知项目与聊天。更多记录请使用 ChatGPT 搜索聊天。':'仅查找已知主题与窗口，包含时间尚未确认的记录。原生搜索独立保留。'));
       const results=node(doc,'div',{class:'search-results'});
@@ -974,5 +996,5 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const next=new Map();for(const item of items){if(typeof item?.projectId!=='string'||!Array.isArray(item.refIds)||item.refIds.length>200||item.refIds.some(id=>typeof id!=='string'))return false;next.set(item.projectId,new Set(item.refIds));}
     if(JSON.stringify([...nativeManagement].map(([id,refs])=>[id,[...refs]]))===JSON.stringify([...next].map(([id,refs])=>[id,[...refs]])))return true;
     nativeManagement=next;sidebarDirty=true;if(view&&snapshot)requestRender();return true;
-  },updateNativeSidebarScroll(scroll){if(!nativeSidebar||!view||stopped||!Number.isSafeInteger(scroll)||scroll<0||scroll>1e8)return false;view.sidebarViewport={owner:'native-nav',scroll};emitView();return true;},attachNativeCandidates,focusSurface,setNativeNavigationPending,refreshNavigationPlans,needsNativeProject,workspaceEntered(){if(stopped||!framed||!frameProjection||!view)return false;advanceNavigationIntent(true,true);view.mode='workspace';layout();return true;},revealNativeProject,restoreFrameView(value){if(!framed||stopped)return false;resumeLayout=validateFrameResumeView(value);return true;},showTimePolicyNotice,clearTimePolicyNotice,present,updateFrameProjection,update,updatePreparedFree,layout,invalidate,stop,showWorkspace,enterReading,currentRef:()=>current().ref,status:()=>({...status}),view:()=>view,roots:()=>roots});
+  },updateNativeSidebarScroll(scroll){if(!nativeSidebar||!view||stopped||!Number.isSafeInteger(scroll)||scroll<0||scroll>1e8)return false;view.sidebarViewport={owner:'native-nav',scroll};emitView();return true;},captureFrameScroll,attachNativeCandidates,focusSurface,setNativeNavigationPending,refreshNavigationPlans,needsNativeProject,workspaceEntered(){if(stopped||!framed||!frameProjection||!view)return false;advanceNavigationIntent(true,true);view.mode='workspace';layout();return true;},revealNativeProject,restoreFrameView(value){if(!framed||stopped)return false;resumeLayout=validateFrameResumeView(value);return true;},showTimePolicyNotice,clearTimePolicyNotice,present,updateFrameProjection,update,updatePreparedFree,layout,invalidate,stop,showWorkspace,enterReading,currentRef:()=>current().ref,status:()=>({...status}),view:()=>view,roots:()=>roots});
 }
