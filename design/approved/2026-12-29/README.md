@@ -1,16 +1,18 @@
-# VAIWL 权威设计 · 2026-12-29
+# VAIWL 权威设计 · 2026-12-29 精修定稿
 
-本版为正式扩展的唯一现行视觉与交互设计。后续实现按这四份原件高还原。原 v2.7 仅供追溯，冲突的旧画面、尺寸、按钮和工具位置不再作为验收依据。
+正式扩展须按本目录的四份原件高还原。这里保留本次确认的唯一现行版本，之前的定稿可通过 Git 历史追溯。旧 v2.7 和评审备选中的冲突外观、文案与控件位置不再参与验收。
 
-| 原件 | 使用方式 |
+| 原件 | 使用方法 |
 | --- | --- |
-| [VAIWL-Design.html](VAIWL-Design.html) | 下载后在浏览器中打开。核对展开、阅读返回、菜单、设置、窄窗、动效和键盘操作。 |
-| [VAIWL-Design.pdf](VAIWL-Design.pdf) | 第 1–2 页是总览和阅读，第 3–4 页是展开、菜单与设置，第 5–6 页是深色与触控。 |
-| [VAIWL-Light.png](VAIWL-Light.png) · [VAIWL-Dark.png](VAIWL-Dark.png) | 1440 × 916 视口，2 倍像素，核对桌面视觉。 |
+| [VAIWL-Design.html](VAIWL-Design.html) | 下载后在浏览器中打开。点击聊天、四格、项目名、加号和折角，试用历史切段、查找、工作集、片段、设置和退出恢复。 |
+| [VAIWL-Design.pdf](VAIWL-Design.pdf) | 第 1–2 页总览与阅读，第 3–4 页展开与历史，第 5–7 页查找、片段、工作集和设置，第 8–9 页深色与触控。 |
+| [VAIWL-Light.png](VAIWL-Light.png) · [VAIWL-Dark.png](VAIWL-Dark.png) | 1440 × 916 视口的 2 倍画面，按同一视口、缩放和主题核对。 |
 
-以图稿掌握静态呈现，以交互原型核对状态、尺寸和响应式变化。正式扩展保留 ChatGPT 原生功能，在自有区域实现工作空间。原型中的项目、对话、账户和站点操作均为离线示例。设计采纳不表示扩展已经实现、验收或发布。
+建议试一次连续操作。点击「更早的聊天」，鼠标不动再次点击。再从「工作空间」切至 31–60 天前，在「摄影」点「再显示 2 条」，打开「在窗边拍摄静物」。通过四格回到总览，把时间跨度改为 7 天。第六条应仍然可见。
 
-[设计中心](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/blob/codex/vaiwl-free-first-20261013/DESIGN_CENTER.md) · [审美规范](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/blob/codex/vaiwl-free-first-20261013/AESTHETIC_CENTER.md)
+[设计中心](../../../DESIGN_CENTER.md) · [审美规范](../../../AESTHETIC_CENTER.md)
+
+原型使用合成项目与聊天，在本页内演示网页、账户、扩展入口和备份流程。不会登录、发送、分享或访问真实备份。设计定稿不表示扩展已经实现、验收或发布。
 
 ![浅色工作空间](VAIWL-Light.png)
 
