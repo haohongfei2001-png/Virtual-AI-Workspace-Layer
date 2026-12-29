@@ -23,8 +23,8 @@ async function fixture(t,{clock=()=>NOW,onRegister=()=>{}}={}){
  const context={scope:SCOPE,scopeGrantId:'scope_grant',role:'workspace',binding:{documentToken:'document',producerToken:'producer',routeEpoch:1},parentFrame:{tabId:1,frameId:0,documentId:'parent',actualURL:url},isCurrent:()=>live};
  const service=createHostViewService({ui:{withScope:async(_args,fn)=>fn(context)},readService,clock,prepareNavigation:args=>prepare(args),registerCurrentNavigation:args=>{registrations.push(args);onRegister(args);}});
  t.after(()=>{service.stop();base.close();});
- const view=()=>service.handle({v:1,type:'HOST_UI_VIEW',grantId:'ui_grant',mountId:'mount',query:{}},{});
- async function ready(){for(let i=0;i<100;i++){const r=await view();if(r.state!=='preparing')return r;await drain();}assert.fail('bounded view preparation');}
+ const view=(query={})=>service.handle({v:1,type:'HOST_UI_VIEW',grantId:'ui_grant',mountId:'mount',query},{});
+ async function ready(query){for(let i=0;i<100;i++){const r=await view(query);if(r.state!=='preparing')return r;await drain();}assert.fail('bounded view preparation');}
  const plans=result=>service.navigationPlans({v:1,type:'HOST_UI_NAVIGATION_PLANS',grantId:'ui_grant',mountId:'mount',deliveryId:result.deliveryId},{});
  return {ready,plans,registrations,context,prepare:fn=>prepare=fn,revoke:()=>live=false};
 }
@@ -50,4 +50,36 @@ test('MOCK_IDB freshness crossing during VIEW delivery retains the original reev
  const next=await f.ready();assert.equal(next.state,'ready');assert.equal(next.refreshAt,null);assert.equal(next.page.entries.unknown.items.length,2);
  // This legacy synthetic source has no Host admission for last-known metadata.
  assert(next.page.entries.unknown.items.every(row=>row.freshness==='unknown'),'expired synthetic facts must not become current or gain Host admission');
+});
+
+test('empty workspace search never probes the hidden board or masks native reading',async t=>{
+ const f=await fixture(t),home=await f.ready();
+ assert.deepEqual((await f.plans(home)).navigation,[currentPlan()]);
+ let calls=0;f.prepare(async()=>{calls++;return [currentPlan()];});
+ const page=await f.ready({search:{query:'UI10 definitely absent query',projectId:null,offset:0,limit:24}});
+ assert.equal(page.state,'ready');assert.deepEqual(page.page.search.items,[]);
+ assert.equal(page.page.current.refId,id);
+ assert.equal((await f.plans(home)).ok,false);
+ const result=await f.plans(page);
+ assert.equal(result.ok,true);
+ assert.equal(calls,0);
+ assert.deepEqual(result.navigation,[]);
+ assert.deepEqual(f.registrations.at(-1).navigation,[]);
+ const found=await f.ready({search:{query:'Conversation',projectId:null,offset:0,limit:24}});
+ assert.equal(found.page.search.items.length,2);
+ assert.deepEqual((await f.plans(found)).navigation,[currentPlan()]);
+ assert.equal(calls,1);
+ f.revoke();assert.equal((await f.plans(found)).ok,false);
+});
+test('workspace search plans navigation only for the displayed result page',async t=>{
+ const f=await fixture(t),requests=[];
+ f.prepare(async({targets})=>{requests.push(targets);return [];});
+ for(const offset of [0,1]){
+  const r=await f.ready({search:{query:'Conversation',projectId:null,offset,limit:1}});
+  assert.equal(r.state,'ready');assert.equal(r.page.search.items.length,1);
+  const row=r.page.search.items[0];
+  assert.equal((await f.plans(r)).ok,true);
+  assert.deepEqual(requests[offset],[{refId:row.id,navigationURL:row.nativeUrl}]);
+ }
+ assert.notEqual(requests[0][0].refId,requests[1][0].refId);
 });

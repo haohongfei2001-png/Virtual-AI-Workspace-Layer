@@ -290,18 +290,25 @@ export function createHostViewService({ui,readService,workspaceRepository=null,p
     // Repeated preparation of the same delivered page supersedes the old run.
     checkDelivery();delivery.actionToken=actionToken;const check=()=>{checkDelivery();if(delivery.actionToken!==actionToken)throw Error('stale-navigation-delivery');};if(!prepareNavigation)return {ok:true,deliveryId:m.deliveryId,navigation:[]};
     const page=delivery.page,nativeUrl=context.parentFrame.actualURL;
-    const rows=new Map();for(const group of [...page.groups.items,...(page.currentProject?[page.currentProject]:[])])for(const list of Object.values(group.lists))for(const row of list.items)rows.set(row.id,row);
-    for(const list of Object.values(page.entries))for(const row of list.items)rows.set(row.id,row);
-    for(const row of page.selection?.items??[])rows.set(row.id,row);
-    for(const row of page.search?.items??[])if(row.kind!=='project')rows.set(row.id,row);
-    for(const row of page.workingSet?.items??[])rows.set(row.id,row);
-    if(page.currentRef)rows.set(page.currentRef.id,page.currentRef);
-    const projects=new Map([...page.groups.items,...(page.currentProject?[page.currentProject]:[])].map(group=>[group.id,group]));
-    for(const row of page.search?.items??[])if(row.kind==='project')projects.set(row.id,row);
+    // Search replaces the workspace grid. Preparing a same-target plan for
+    // a hidden card can move the focused frame to prove the native body on
+    // every keystroke. Keep the current URL as context, not as an extra row.
+    const rows=new Map(),projects=new Map(),searchOnly=context.role==='workspace'&&!!page.search;
+    if(!searchOnly){
+     for(const group of [...page.groups.items,...(page.currentProject?[page.currentProject]:[])]){
+      projects.set(group.id,group);
+      for(const list of Object.values(group.lists))for(const row of list.items)rows.set(row.id,row);
+     }
+     for(const list of Object.values(page.entries))for(const row of list.items)rows.set(row.id,row);
+     for(const row of page.selection?.items??[])rows.set(row.id,row);
+     for(const row of page.workingSet?.items??[])rows.set(row.id,row);
+     if(page.currentRef)rows.set(page.currentRef.id,page.currentRef);
+    }
+    for(const row of page.search?.items??[])(row.kind==='project'?projects:rows).set(row.id,row);
     const targets=[...rows.values()].filter(row=>row.available!==false&&typeof row.nativeUrl==='string').map(row=>({refId:row.id,navigationURL:row.nativeUrl}));
     for(const group of projects.values())if(group.available!==false&&typeof group.nativeUrl==='string')targets.push({projectId:group.id,navigationURL:group.nativeUrl});
     if(targets.length>200)throw Error('free-frame-page-too-large');
-    const navigation=await prepareNavigation({parentFrame:context.parentFrame,binding:context.binding,targets});check();
+    const navigation=searchOnly&&!targets.length?[]:await prepareNavigation({parentFrame:context.parentFrame,binding:context.binding,targets});check();
     if(!Array.isArray(navigation)||navigation.length>200)throw Error('invalid-native-plans');
     const seen=new Set();for(const item of navigation){const project=Object.hasOwn(item??{},'projectId'),key=project?'projectId':'refId',entity=project?'project':'conversation',id=item?.[key],expected=(project?projects:rows).get(id),target=item?.plan?.target,identity=JSON.stringify([entity,id]);
      if(!expected||seen.has(identity)||!exactHostRecord(item,[key,'plan','targetKey'])||!['href','unavailable','same-target','native-control'].includes(item.plan?.mode)||item.plan?.mode==='native-control'&&(!isResolvedControlNavigationPlan(item.plan)||target.entity!==entity||target.nativeId!==id||target.navigationURL!==expected.nativeUrl||item.plan.control.documentToken!==context.binding.documentToken||item.plan.control.routeEpoch!==context.binding.routeEpoch)||item.plan?.mode==='same-target'&&(!isCurrentNavigationPlan(item.plan)||project||id!==page.current.refId||target.nativeId!==id||target.navigationURL!==expected.nativeUrl||!createURLPolicy({origin:new URL(nativeUrl).origin}).sameTarget(target.navigationURL,nativeUrl))||(item.plan.mode==='href'&&(target?.kind!=='resolved'||target.entity!==entity||target.nativeId!==id||target.navigationURL!==expected.nativeUrl||!['same-tab','new-tab-preserve-current'].includes(item.plan.disposition))))throw Error('invalid-native-plans');
