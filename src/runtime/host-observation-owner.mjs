@@ -12,21 +12,36 @@ import {nativeDeleted,lifecycleKind,validateNativeLifecycleChange} from '../data
 // A sidebar disclosure cannot introduce or refresh a project URL. Match its
 // ID and visible label against an independently witnessed route in this scope.
 // Return the earliest expiry so the write guard also covers async commits.
-export function expandedMemberDeadline({scope,profile,facts,actualURL,clock,observedLink=null,validUntil=null},claim){
+export function expandedMemberDeadline({scope,profile,facts,actualURL,clock,observedLink=null,observedAt=null,validUntil=null,sourceId=null,generation=null},claim){
  const {projectId,conversationId,projectLabel}=claim;
  if(scope.kind!=='browser-local'||scope.key!==facts.scopeKey||!scope.key||profile.visibleNavigationOnly!==true||
     profile.nativePaneFlow!=='pane-v1'||profile.memberAssociation!=='route-linked-project-panel-v1')return null;
- const route=profile.urlPolicy.parse(actualURL),stored=facts.projects[projectId],project=stored??observedLink,prior=facts.membership[conversationId];
+ const route=profile.urlPolicy.parse(actualURL),stored=facts.projects[projectId],project=observedLink??stored,prior=facts.membership[conversationId];
  if(!['home','conversation'].includes(route.kind)||route.conversationId===conversationId&&route.containerHint&&route.containerHint!==projectId||
     !project||project.id!==projectId||project.availability!=='available'||!project.nativeName||project.nativeName!==projectLabel||
     nativeDeleted(facts,'projects',projectId)||nativeDeleted(facts,'refs',conversationId)||
     prior?.state==='NONE'||prior?.state==='PROJECT'&&prior.projectId!==projectId||nativeFieldConflicted(prior,'state'))return null;
  const target=profile.urlPolicy.parse(project.nativeUrl);
  if(target.kind!=='project'||target.projectId!==projectId||target.navigationURL!==project.nativeUrl)return null;
- // A first observation may include the independent, visible project href in
- // this very packet. Only the owner supplies its deadline. Never synthesize it
- // from the disclosure, a chat URL or a label.
- if(!stored)return Date.parse(validUntil)>Date.parse(clock)?Date.parse(validUntil):null;
+ // An independently witnessed project href can refresh the project and
+ // join its members in the same atomic batch, even after a rename or expiry.
+ // Never let a disclosure alone renew the project or rely on a field that
+ // the native merge will retain from an older source.
+ if(observedLink){
+  const at=Date.parse(observedAt),until=Date.parse(validUntil);
+  if(!(at<=Date.parse(clock)&&Date.parse(clock)<until))return null;
+  if(stored){
+   const source=facts.sources[sourceId];
+   if(source?.channel!=='host-dom'||source.revoked!==false||source.generation!==generation||
+      source.admission?.profileId!==profile.id||source.admission.profileVersion!==profile.revision)return null;
+   for(const field of ['nativeName','nativeUrl','availability']){
+    const proof=nativeFieldWitness(stored,field);
+    if(proof.sourceId!==sourceId||proof.generation!==generation||(proof.channel??source.channel)!=='host-dom'||
+       !(Date.parse(proof.observedAt)<=at)||nativeFieldConflicted(stored,field))return null;
+   }
+  }
+  return until;
+ }
  let until=Infinity;
  for(const field of ['nativeName','nativeUrl','availability']){
   const proof=nativeFieldWitness(project,field),source=facts.sources[proof.sourceId];
@@ -208,7 +223,7 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
     // a loss marker must not manufacture a fresh authorization or read window.
     if(!onSendGap||await onSendGap(current.proofId)!==true||!current.current()||!guard())return rejected('stale-send-gap');
     const receiptId='gap_'+digest([grant.id,proposal.producerToken,proposal.localSeq,semanticFingerprint]).slice(0,48);
-    producers.set(proposal.producerToken,{isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,bodyEpoch:previous?.bodyEpoch??current.bodyEpoch,bodyRegionEpoch:current.claim.regionEpoch,until:Math.min(Date.parse(grant.expiresAt),time+20000)});
+    producers.set(proposal.producerToken,{styles:previous?.styles,isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,bodyEpoch:previous?.bodyEpoch??current.bodyEpoch,bodyRegionEpoch:current.claim.regionEpoch,until:Math.min(Date.parse(grant.expiresAt),time+20000)});
     return {state:'accepted',localSeq:proposal.localSeq,receiptId};
    }
    if(isSend){
@@ -217,7 +232,7 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
     await onSendIntent?.(current.proofId,intent);
     if(!current.current()||!await handshake.verify(proposal,sender)||!guard())return rejected('stale-host-document');
     const receiptId='intent_'+digest([grant.id,proposal.producerToken,proposal.localSeq,semanticFingerprint]).slice(0,48);
-    producers.set(proposal.producerToken,{isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,bodyEpoch:previous?.bodyEpoch??current.bodyEpoch,bodyRegionEpoch:current.claim.regionEpoch,until:Math.min(Date.parse(grant.expiresAt),time+20000)});
+    producers.set(proposal.producerToken,{styles:previous?.styles,isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,bodyEpoch:previous?.bodyEpoch??current.bodyEpoch,bodyRegionEpoch:current.claim.regionEpoch,until:Math.min(Date.parse(grant.expiresAt),time+20000)});
     return {state:'accepted',localSeq:proposal.localSeq,receiptId};
    }
    let batchBodyEpoch=null;
@@ -240,7 +255,7 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
      bodies.set(proposal.producerToken,entry);
     }
     const receiptId='body_'+digest([grant.id,proposal.producerToken,proposal.localSeq,semanticFingerprint]).slice(0,48);
-    if(!combined){producers.set(proposal.producerToken,{isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,bodyProofId:proofId,bodyEpoch,bodyRegionEpoch:body.regionEpoch,until:Math.min(Date.parse(grant.expiresAt),time+20000)});
+    if(!combined){producers.set(proposal.producerToken,{styles:previous?.styles,isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,bodyProofId:proofId,bodyEpoch,bodyRegionEpoch:body.regionEpoch,until:Math.min(Date.parse(grant.expiresAt),time+20000)});
     if(proofId)try{await onCurrentObserved?.(proofId);}catch{}
     return {state:'accepted',localSeq:proposal.localSeq,receiptId,bodyProofId:proofId,bodyEpoch};}
    }
@@ -254,7 +269,7 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
    const {sourceId,generation,sourceRevision}=nativeSourceIncarnation(page.facts.sources,profile);
    batch=surfaceBatch(surfaceProposal,{scope,binding:proposal,profile,urlPolicy:profile.urlPolicy,sourceRevision,observedAt,validUntil,knownProjects:Object.keys(page.facts.projects),
     admitExpandedMember:(claim,observedLink)=>{
-     const deadline=expandedMemberDeadline({scope,profile,facts:page.facts,actualURL:frame.actualURL,clock:new Date(now()).toISOString(),observedLink,validUntil},claim);
+     const deadline=expandedMemberDeadline({scope,profile,facts:page.facts,actualURL:frame.actualURL,clock:new Date(now()).toISOString(),observedLink,observedAt,validUntil,sourceId,generation},claim);
      if(!deadline)return false;
      projectDeadline=Math.min(projectDeadline,deadline);return true;
     }});
@@ -315,11 +330,16 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
    if(!result.ok)return result.reason==='revision-conflict'?{state:'retry-after',localSeq:proposal.localSeq,delayMs:50}:rejected('host-native-apply-failed');
    if(!guard())return rejected('stale-host-scope');
    producers.set(proposal.producerToken,{isBound:producerCurrent,scopeKey:scope.key,grantId:grant.id,scopeEpoch:grant.scopeEpoch,seq:proposal.localSeq,fingerprint:semanticFingerprint,receiptId,...(combined?{bodyProofId:bodyEntry?.proofId??null,bodyRegionEpoch:body.regionEpoch}:{}),bodyEpoch:batchBodyEpoch??bodyEntry?.bodyEpoch??previous?.bodyEpoch??0,...(!combined&&previous?.bodyRegionEpoch!==undefined?{bodyRegionEpoch:previous.bodyRegionEpoch}:{}),until:Math.min(Date.parse(grant.expiresAt),time+20000)});
+   let stylesChanged=false;
+   if(scope.kind==='browser-local'&&profile.visibleNavigationOnly===true&&profile.nativePaneFlow==='pane-v1'){
+    const decoration=rememberProjectAppearance(previous,surfaceProposal,batch,page.facts,Math.min(Date.parse(validUntil),projectDeadline));
+    producers.get(proposal.producerToken).styles=decoration.styles;stylesChanged=decoration.changed;
+   }
    // Notify with the already verified scope inside the guarded owner turn.
    // Transport notification failure must not turn a committed write into a retry.
    // IDless controls and detached handles also drive live candidate UI.
    const liveControlsChanged=surfaceProposal.payload.detachedHandles.length>0||surfaceProposal.payload.candidates.some(candidate=>candidate.target.kind==='live-control');
-   try{if(!coalesced||liveControlsChanged)onAccepted?.(scope,{background:!combined&&!isBody&&!isSend});}catch{}
+   try{if(!coalesced||liveControlsChanged||stylesChanged)onAccepted?.(scope,{background:!combined&&!isBody&&!isSend});}catch{}
    if(combined&&bodyEntry?.current())try{await onCurrentObserved?.(bodyEntry.proofId);}catch{}
    batchCommitted=true;if(combined)failedBatches.delete(proposal.producerToken);return {state:'accepted',localSeq:proposal.localSeq,receiptId,...(combined?{bodyProofId:bodyEntry?.proofId??null,bodyEpoch:batchBodyEpoch??bodyEntry?.bodyEpoch??0}:{})};
   }catch{return rejected('invalid-host-observation');}
@@ -372,8 +392,43 @@ export function createHostObservationOwner({handshake,authority,getFrame,profile
    if(!await handshake.verify(entry.proposal,entry.sender))throw Error('stale-body-proof');check();return result;
   }),{now:elapsedNow,schedule,cancel});}finally{attempt.active=false;attempt.abort.abort();reads.delete(attempt);}
  }
+ // Decoration shares the existing bounded producer lifetime, with no new
+ // data store. It cannot create a project, supply a URL or decide membership.
+ function rememberProjectAppearance(previous,proposal,batch,facts,until){
+  const payload=proposal.payload,seen=new Map(),styles=previous?.styles??new Map();
+  const accept=(id,appearance)=>{
+   const next=appearance??null;
+   if(!seen.has(id))seen.set(id,next);
+   else if(JSON.stringify(seen.get(id))!==JSON.stringify(next))seen.set(id,null);
+  };
+  for(const row of payload.candidates)if(row.entity==='project'&&row.target.kind==='resolved')accept(row.target.nativeId,row.projectAppearance);
+  const accepted=new Map(batch.membership.map(r=>[r.id,r.projectId]));
+  for(const claim of payload.membershipClaims)if(claim.projectLabel&&accepted.get(claim.conversationId)===claim.projectId)accept(claim.projectId,claim.projectAppearance);
+  const projects=new Map(batch.projects.map(p=>[p.id,p]));
+  let changed=false;
+  for(const [id,appearance]of seen){
+   const url=(projects.get(id)??facts.projects[id])?.nativeUrl,old=styles.get(id);
+   if(!appearance||!url){if(styles.delete(id))changed=true;continue;}
+   if(!old||old.url!==url||old.icon!==appearance.icon||old.color!==appearance.color||old.until<=now())changed=true;
+   styles.delete(id);styles.set(id,{...appearance,url,until,documentToken:proposal.documentToken,routeEpoch:proposal.routeEpoch});
+   if(styles.size>256)styles.delete(styles.keys().next().value);
+  }
+  return {changed,styles};
+ }
+ function decorateProjects(context,groups){
+  if(stopped||context.scope.kind!=='browser-local')return;
+  const {binding}=context,owner=producers.get(binding?.producerToken);
+  if(!owner?.styles?.size||owner.scopeKey!==context.scope.key||owner.grantId!==context.scopeGrantId||!owner.isBound())return;
+  const time=now();
+  for(const group of groups){
+   const style=owner.styles.get(group.id);
+   if(!style||style.until<=time||style.documentToken!==binding.documentToken||style.routeEpoch!==binding.routeEpoch||style.url!==group.nativeUrl)continue;
+   if(style.icon)group.icon=style.icon;
+   if(style.color)group.color=style.color;
+  }
+ }
  function invalidateDocument(documentId){if(busy?.frame?.documentId===documentId){busy.active=false;busy.abort.abort();}for(const [key,entry]of bodies)if(entry.frame.documentId===documentId)discardBody(key);}
  function invalidateTab(tabId){if(busy?.frame?.tabId===tabId){busy.active=false;busy.abort.abort();}for(const [key,entry]of bodies)if(entry.frame.tabId===tabId)discardBody(key);}
  function stop(){stopped=true;busy&&(busy.active=false,busy.abort.abort());bodies.clear();producers.clear();failedBatches.clear();for(const attempt of reads){attempt.active=false;attempt.abort.abort();}reads.clear();}
- return Object.freeze({isIdle:()=>!stopped&&runs===0&&busy===null&&reads.size===0,isNativeWritePending(scopeKey){try{return typeof scopeKey==='string'&&scopeKey.length>0&&!stopped&&busy?.active===true&&busy.nativeWriteScope===scopeKey&&busy.nativeWriteGuard?.()===true;}catch{return false;}},commitAcknowledged,isCurrentProof:proofId=>[...bodies.values()].some(entry=>entry.proofId===proofId&&entry.current()),isCurrentProducer:producerToken=>bodies.get(producerToken)?.current()===true,gate,lifecycleGate,observeLifecycle,observeDirectory,ingest,withCurrent,currentProofForParent,invalidateDocument,invalidateTab,stop});
+ return Object.freeze({decorateProjects,isIdle:()=>!stopped&&runs===0&&busy===null&&reads.size===0,isNativeWritePending(scopeKey){try{return typeof scopeKey==='string'&&scopeKey.length>0&&!stopped&&busy?.active===true&&busy.nativeWriteScope===scopeKey&&busy.nativeWriteGuard?.()===true;}catch{return false;}},commitAcknowledged,isCurrentProof:proofId=>[...bodies.values()].some(entry=>entry.proofId===proofId&&entry.current()),isCurrentProducer:producerToken=>bodies.get(producerToken)?.current()===true,gate,lifecycleGate,observeLifecycle,observeDirectory,ingest,withCurrent,currentProofForParent,invalidateDocument,invalidateTab,stop});
 }

@@ -5,13 +5,18 @@ import {validateFrameResumeView} from '../host/frame-resume-state.mjs';
 import { freeNavigationSnapshot, freeListRows, assertPreparedFreeSnapshot } from './free-view.mjs';
 import { currentIndex } from './current-index.mjs';
 import { knownMatches,knownProjectMatches,searchProjectMap } from './search.mjs';
-import { defaultIcon, iconPaths, svgIcon, workspaceReturnIcon as gridIcon } from './icons.mjs';
+import { defaultIcon, iconPaths, projectIcon, svgIcon, workspaceReturnIcon as gridIcon } from './icons.mjs';
 import { project, initialView } from './projection.mjs';
 import { css } from './styles.mjs';
 const frameGroups=dto=>[...(dto.currentProject?[dto.currentProject]:[]),...dto.groups.items];
 function node(doc,tag,attrs={},text=''){const n=doc.createElement(tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);n.textContent=text;return n;}
 /** Navigation owns only its roots and reversible view masking; never renders chat/composer. */
 export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage=null, onViewChange=()=>{},onFrameRendered=()=>{},onSidebarLayout=()=>{},onSidebarReveal=()=>{},onSidebarRestore=()=>{},onCurrentWorkspaceEntry=()=>{},onCalibrationEntry=()=>{},surface=null,onPresentationRequest=()=>{},onDispatch=null,onNativeInteractionStart=null,onProjectionRequest=null,onHorizonRequest=null,onCompactRowsRequest=null,onWorkingSetRequest=null,onRecoveryRequest=null,onBackupRequest=null,onLocalDataRequest=null,onSnippetsRequest=null,onSnippetLocateRequest=null,onUndoTimePolicyRequest=null}) {
+  const refined=surface?.design==='workspace-2026';
+  const chromeUI=refined?surface.tools(doc,()=>{
+    sidebarDirty=true;
+    if(!stopped&&view&&roots&&surface.role==='sidebar')requestRender();
+  }):null;
   const framed=surface!==null,nativeSidebar=surface?.role==='sidebar'&&surface.scrollOwner==='native-nav';
   const nativeScrollRestored=new WeakSet();
   let nativeManagement=new Map();
@@ -29,7 +34,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   function sidebarLayout(open=view.sidebarOpen){return {segment:view.segment,oldOpen:[...view.oldOpen],sidebarOpen:[...open],inventoryChoices:[...(view.inventoryChoices??[])],capacities:[...view.capacities],scroll:view.scroll,sidebarScroll:view.sidebarScroll??0,sidebarVisible:view.sidebarVisible,...(nativeSidebar&&view.sidebarViewport?{sidebarViewport:view.sidebarViewport}:{})};}
   function applySidebarChoices(manual){
     const open=new Set([...manual].filter(([,value])=>value).map(([id])=>id)),selected=current().selected;
-    if(selected&&manual.get(selected.id)!==false)open.add(selected.id);
+    if(selected&&manual.get(selected.id)!==false&&(chromeUI?.follow()!==false||manual.has(selected.id)))open.add(selected.id);
     try{validateFrameResumeView({...sidebarLayout(open),sidebarChoices:[...manual]});}catch{sidebarLimited.add(view);return false;}
     sidebarChoices.set(view,manual);sidebarLegacy.delete(view);view.sidebarOpen=open;return true;
   }
@@ -192,7 +197,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   for(const [type,handler]of Object.entries(interactionHandlers))doc.addEventListener(type,handler,true);
   const windowBlur=()=>{cancelOwnedFocus();resetInteraction();};win.addEventListener?.('blur',windowBlur);
   let surfaceResize=null;
-  const windowResize=()=>{if(!stopped&&framed){if(surface.role==='workspace')layoutCards();else{applyRestoredSidebarScroll(roots?.sidebar?.shadow.querySelector('.themes'));try{onSidebarLayout();}catch{}}resumeOwnedFocus();}};win.addEventListener?.('resize',windowResize);
+  const windowResize=()=>{if(!stopped&&framed){if(surface.role==='workspace')resizeWorkspace();else{applyRestoredSidebarScroll(roots?.sidebar?.shadow.querySelector('.themes'));try{onSidebarLayout();}catch{}}resumeOwnedFocus();}};win.addEventListener?.('resize',windowResize);
   const free=()=>snapshot?.viewMode==='free';
   const entryName=()=>free()?'聊天':'窗口';
   const span=()=>snapshot?.policy?.h??snapshot?.viewSession?.H??30;
@@ -214,10 +219,10 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   const ownsButton=control=>!stopped&&!!snapshot&&(control===roots?.back&&control.isConnected!==false||[roots?.sidebar,roots?.workspace].some(pane=>pane?.n.isConnected!==false&&[...(pane?.shadow.querySelectorAll('button')??[])].includes(control)));
   const button=(label,fn,text='',cls='square',isCurrent=null)=>{const b=node(doc,'button',{type:'button','aria-label':label,title:label,class:cls},text);b.dataset.focusKey=label;b.addEventListener('click',event=>{if(!ownsButton(b)||isCurrent&&!isCurrent())return;advanceNavigationIntent();fn(event);});return b;};
   const currentProjectControl=(control,ownerView,role)=>!stopped&&view===ownerView&&[...(roots?.[role]?.shadow.querySelectorAll('button')??[])].includes(control);
-  function own(tag='div'){const n=node(doc,tag,{'data-vaiwl-owned':token});const shadow=n.attachShadow({mode:'open'});shadow.append(node(doc,'style',{},css));return {n,shadow};}
+  function own(tag='div'){const n=node(doc,tag,{'data-vaiwl-owned':token});const shadow=n.attachShadow({mode:'open'});shadow.append(node(doc,'style',{},css));chromeUI?.attach(n);return {n,shadow};}
   function restoreMask(){if(!mask)return;for(const[name,prior,expected]of mask.attrs){if(mask.node.getAttribute(name)===expected){if(prior===null)mask.node.removeAttribute(name);else mask.node.setAttribute(name,prior);}}mask=null;}
   function setMask(n,enabled){if(!enabled){restoreMask();return;}if(mask?.node===n)return;restoreMask();const attrs=[['data-vaiwl-mask',n.getAttribute('data-vaiwl-mask'),token],['inert',n.getAttribute('inert'),'']];for(const[k,,v]of attrs)n.setAttribute(k,v);mask={node:n,attrs};}
-  function detach(){frameSearchPaint=null;cancelHiddenLayout();cancelOwnedFocus();surfaceResize?.disconnect();surfaceResize=null;sidebarDirty=true;sidebarKey=null;closeMenu(false);restoreMask();if(roots){roots.sidebar?.n.remove();roots.workspace?.n.remove();roots.back?.remove();roots.maskStyle?.remove();roots=null;}}
+  function detach(){chromeUI?.detach();frameSearchPaint=null;cancelHiddenLayout();cancelOwnedFocus();surfaceResize?.disconnect();surfaceResize=null;sidebarDirty=true;sidebarKey=null;closeMenu(false);restoreMask();if(roots){roots.sidebar?.n.remove();roots.workspace?.n.remove();roots.back?.remove();roots.maskStyle?.remove();roots=null;}}
   function layout(){
     if(stopped||!snapshot)return;
     if(framed){
@@ -269,16 +274,78 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const container=roots?.workspace?.scroller?.querySelector('.cards'),cards=container?[...container.querySelectorAll(':scope > .card')]:[];
     if(!cards.length||container.clientWidth<100){finishWorkspaceLayout(roots?.workspace?.scroller);return;}
     const scroller=roots.workspace.scroller,scroll=scroller.scrollTop;
-    const gap=18,columns=Math.max(1,Math.min(3,cards.length,Math.floor((container.clientWidth+gap)/346))),width=(Math.min(container.clientWidth,columns*356+(columns-1)*gap)-gap*(columns-1))/columns;
+    const available=scroller.clientWidth||container.clientWidth;
+    const gap=!refined||available>1100?18:available>720?16:14;
+    const count=refined?(available>=1004?3:available>=652?2:1):Math.max(1,Math.min(3,Math.floor((container.clientWidth+gap)/346)));
+    const columns=Math.min(cards.length,count),gutters=gap*(columns-1);
+    const limit=refined?[0,580,920,1256][columns]:columns*356+gutters;
+    const extent=refined?container.getBoundingClientRect().width:container.clientWidth;
+    const width=(Math.min(extent||container.clientWidth,limit)-gutters)/columns;
+    if(refined){
+      const inventory=container.parentNode?.querySelector('.free-inventory');
+      if(inventory)inventory.style.maxWidth=limit+'px';
+    }
     for(const card of cards){card.style.position='absolute';card.style.width=width+'px';}
     const heights=cards.map(card=>card.getBoundingClientRect().height),tops=Array(columns).fill(0);
     cards.forEach((card,i)=>{const column=i%columns;card.style.left=column*(width+gap)+'px';card.style.top=tops[column]+'px';tops[column]+=heights[i]+gap;});
-    container.style.position='relative';container.style.display='block';container.style.height=Math.max(...tops)+'px';scroller.scrollTop=scroll;finishWorkspaceLayout(scroller);
+    container.style.position='relative';container.style.display='block';container.style.height=(Math.max(...tops)-(refined?gap:0))+'px';scroller.scrollTop=scroll;finishWorkspaceLayout(scroller);
   }
   function emitView(){const metadata=framed&&view?sidebarChoiceMetadata():{};if(metadata===null){const notify=!sidebarLimited.has(view);sidebarLimited.add(view);if(notify)render();return;}if(view&&snapshot)onViewChange({segment:view.segment,oldOpen:[...view.oldOpen],sidebarOpen:[...view.sidebarOpen],...metadata,inventoryChoices:[...(view.inventoryChoices??[])],capacities:[...view.capacities],scroll:view.scroll,sidebarScroll:view.sidebarScroll??0,sidebarVisible:view.sidebarVisible,...(nativeSidebar&&view.sidebarViewport?{sidebarViewport:view.sidebarViewport}:{}),...(free()&&snapshot.viewSession?{freeSession:snapshot.viewSession}:{})},snapshot.scope,...(framed?[{role:surface.role}]:[]));}
   // Main-list return layout must not be overwritten by a short search/workset.
   // Special scrolling is bounded to one transient presentation per scoped view.
   const workspacePages=new WeakMap(),specialScroll=new WeakMap();
+  // One ephemeral search per live workspace. Never put its text, hit or
+  // offset in emitView(), the owner's resume layout or a presentation intent.
+  let searchTrail=null;
+  const searchKey=()=>JSON.stringify(['search',searchQuery,searchTheme,frameSearchOffset]);
+  function startSearchTrail(){
+    searchTrail={scope:frameProjection.scope,theme:searchTheme,query:searchQuery,offset:frameSearchOffset,
+      key:searchKey(),scroll:0,hit:null,restore:false};
+  }
+  function forgetSearch(){
+    searchTrail=null;
+    if(view&&specialScroll.get(view)?.key?.startsWith('["search",'))specialScroll.delete(view);
+  }
+  const hitPosition=(item,page)=>item.getBoundingClientRect().top-page.getBoundingClientRect().top+page.scrollTop;
+  function markSearchHit(results,item){
+    const prior=results.querySelector('[data-search-hit]');
+    if(prior){
+      prior.removeAttribute('data-search-hit');
+      if(prior.getAttribute('aria-current')==='true')prior.removeAttribute('aria-current');
+    }
+    item.setAttribute('data-search-hit','true');
+    if(!item.hasAttribute('aria-current'))item.setAttribute('aria-current','true');
+  }
+  function rememberSearchHit(event,page,results){
+    if(stopped||frameSearchWaiting||roots?.workspace?.scroller!==page||!searchTrail||
+       searchTrail.key!==workspacePages.get(page)?.specialKey||event.button!==0||
+       event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    for(const item of event.composedPath()){
+      if(item===results)break;
+      for(const name of ['data-ref-id','data-project-id','data-snippet-id']){
+        const id=item.getAttribute?.(name);if(!id)continue;
+        // Retain just a typed identity. A subsequent VIEW must authorize
+        // and supply the row anew before it can be marked again.
+        searchTrail.hit={name,id,position:hitPosition(item,page)};markSearchHit(results,item);
+        rememberWorkspaceScroll(page);return;
+      }
+    }
+  }
+  function restoreSearchResults(page,results){
+    if(!searchTrail||searchTrail.key!==searchKey())return;
+    const {hit,key,scroll,restore}=searchTrail;
+    if(hit){
+      const row=[...results.querySelectorAll('['+hit.name+']')].find(n=>n.getAttribute(hit.name)===hit.id);
+      if(row)markSearchHit(results,row);
+      else searchTrail.hit=null;
+    }
+    if(!restore)return;
+    searchTrail.restore=false;
+    specialScroll.set(view,{key,scroll,pending:true,applied:null,align:!!searchTrail.hit});
+    // The fast editor path already has an attached page. A full replacement
+    // uses finishWorkspaceLayout after the new page enters the shadow root.
+    if(page.isConnected)applyRestoredScroll(page);
+  }
   // Flow hiding keeps a rect entry while its frame has zero width/height.
   // That is still browser clamping, not a real scroll position or user choice.
   const workspaceBoxAbsent=page=>page?.getClientRects?.().length===0||page?.clientWidth===0||page?.clientHeight===0;
@@ -288,10 +355,70 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const state=page&&workspacePages.get(page);if(!view||state?.view!==view)return;
     const special=state.specialKey!==null,held=special?specialScroll.get(view):restoredScroll.get(view);
     if(!held||special&&(held.key!==state.specialKey||!held.pending))return;
+    if(special&&held.align&&searchTrail?.hit&&!workspaceBoxAbsent(page)){
+      const item=page.querySelector('[data-search-hit]');
+      if(item){
+        const position=hitPosition(item,page),delta=position-searchTrail.hit.position;
+        if(Number.isFinite(delta)){held.scroll=searchTrail.scroll=Math.max(0,held.scroll+delta);searchTrail.hit.position=position;}
+      }
+      held.align=false;
+    }
     page.scrollTop=special?held.scroll:held.target;held.applied=page.scrollTop;
+  }
+  // A route can be older than the page the user has scrolled to. Measure
+  // only owned rows, only on a layout transition, never while scrolling.
+  function workspaceInset(core,pageTop){
+    const bottom=core.querySelector('.ws-header')?.getBoundingClientRect().bottom;
+    return Number.isFinite(bottom)?Math.max(0,bottom-pageTop):0;
+  }
+  function workspaceAnchor(){
+    const page=roots?.workspace?.scroller,core=page?.querySelector('.workspace-core');
+    if(!frameProjection||view.mode!=='workspace'||!core||workspaceBoxAbsent(page)||frameWindowsSuspended)return null;
+    const bounds=page.getBoundingClientRect(),route=frameProjection.current,focused=roots.workspace.shadow.activeElement;
+    // Before the first measured layout only an actually loaded row is usable.
+    if(!Number.isFinite(bounds.top))return {refId:current().ref?.id??null};
+    const inset=workspaceInset(core,bounds.top);
+    let best=null,rank=Infinity;
+    const consider=(item,refId,projectId)=>{
+      const rect=item.getBoundingClientRect(),top=rect.top-bounds.top;
+      if(!(rect.height>0&&top<page.clientHeight&&top+rect.height>inset))return;
+      const active=item===focused||item.contains?.(focused);
+      const selected=refId?refId===route?.refId:!route?.refId&&projectId===route?.projectId;
+      const clipped=top<inset||top+rect.height>page.clientHeight;
+      const score=active?-2:selected?-1:Math.abs(top-inset)+(clipped?page.clientHeight:0)+(refId?0:page.clientHeight);
+      if(score<rank){rank=score;best={refId,projectId,top};}
+    };
+    for(const item of core.querySelectorAll('[data-ref-id]')){
+      if(item.closest?.('.current-slot'))continue;
+      consider(item,item.getAttribute('data-ref-id'),item.closest?.('[data-theme-id]')?.getAttribute('data-theme-id')??null);
+    }
+    for(const card of core.querySelectorAll('[data-theme-id]')){
+      consider(card.querySelector('.theme-name')??card,null,card.getAttribute('data-theme-id'));
+    }
+    return best;
+  }
+  function restoreWorkspaceAnchor(anchor){
+    if(!anchor||!Number.isFinite(anchor.top)||view.mode!=='workspace')return;
+    const page=roots?.workspace?.scroller,core=page?.querySelector('.workspace-core');
+    if(!core||workspaceBoxAbsent(page)||frameWindowsSuspended)return;
+    const byId=(name,id)=>id&&[...core.querySelectorAll('['+name+']')].find(item=>item.getAttribute(name)===id);
+    const found=byId('data-ref-id',anchor.refId),row=found?.closest?.('.current-slot')?null:found,card=!row&&byId('data-theme-id',anchor.projectId);
+    const item=row||card?.querySelector?.('.theme-name')||card;if(!item)return;
+    const rect=item.getBoundingClientRect();if(!(rect.height>0))return;
+    const pageTop=page.getBoundingClientRect().top,inset=workspaceInset(core,pageTop);
+    const target=Math.min(Math.max(inset,anchor.top),Math.max(inset,page.clientHeight-rect.height));
+    const delta=rect.top-pageTop-target;
+    if(!Number.isFinite(delta)||Math.abs(delta)<0.5)return;
+    restoredScroll.delete(view);page.scrollTop+=delta;view.scroll=page.scrollTop;
+  }
+  function resizeWorkspace(){
+    const page=roots?.workspace?.scroller,state=page&&workspacePages.get(page);
+    const anchor=state?.width>0&&state.width!==page.clientWidth?workspaceAnchor():null;
+    layoutCards();restoreWorkspaceAnchor(anchor);
   }
   function finishWorkspaceLayout(page){
     applyRestoredScroll(page);const state=page&&workspacePages.get(page);
+    if(state)state.width=page.clientWidth;
     if(state?.layoutPending&&!workspaceBoxAbsent(page)){state.layoutPending=false;page.style.visibility='';}
   }
   function releaseRestoredScroll(){
@@ -324,6 +451,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       const special=specialScroll.get(view);
       if(special?.key===state.specialKey&&special.pending){const clamped=Math.min(special.scroll,Math.max(0,page.scrollHeight-page.clientHeight));if(page.scrollTop===special.applied||page.scrollTop===clamped)return;}
       specialScroll.set(view,{key:state.specialKey,scroll:page.scrollTop});
+      if(!frameSearchWaiting&&searchTrail?.key===state.specialKey)searchTrail.scroll=page.scrollTop;
     }
     // A returning main page still contains the short special DTO until its
     // owner VIEW arrives. Browser clamping here is not a user scroll choice.
@@ -360,7 +488,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   }
   function calibrationEntry(){if(!free()||!roots)return;const objectIds=view.segment===0?['inventory']:[...new Set([...(roots.workspace?.shadow.querySelectorAll('[data-ref-id]')??[])].map(n=>n.dataset.refId))].slice(0,64);onCalibrationEntry({kind:view.segment===0?'foreground':'history',objectIds:objectIds.length?objectIds:['inventory']});}
   function showWorkspace(notify=true){if(!view)return;advanceNavigationIntent(true);if(!framed)captureFocus();remember();const resetFrame=frameProjection&&(view.worksetOpen||searchQuery!==null||frameWindowsSuspended);view.mode='workspace';view.worksetOpen=false;searchQuery=null;searchTheme=null;if(resetFrame){projectionRequest++;requestFrame();}render();layout();requestWorkspaceFocus('.workspace',{preventScroll:true});if(view.segment===0)onCurrentWorkspaceEntry();calibrationEntry();if(framed&&notify)onPresentationRequest({kind:'show-workspace'});}
-  function enterReading(notify=true){if(!view)return;advanceNavigationIntent();remember(true);clearTimePolicyNotice();view.mode='reading';if(!framed){searchQuery=null;searchTheme=null;}layout();if(framed&&notify)onPresentationRequest({kind:'enter-reading'});}
+  function enterReading(notify=true){if(!view)return;chromeUI?.reset();advanceNavigationIntent();remember(true);clearTimePolicyNotice();view.mode='reading';if(!framed){searchQuery=null;searchTheme=null;}layout();if(framed&&notify)onPresentationRequest({kind:'enter-reading'});}
   function openRef(ref,event){if(ref.available===false){event.preventDefault();return;}if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;remember();if(ref.anchor)pendingAnchor={scope:snapshot.scope,ref,anchor:ref.anchor};clearTimePolicyNotice();view.mode='reading';searchQuery=null;searchTheme=null;layout();const same=adapter.isCurrent(ref.nativeUrl);adapter.openNative(ref.nativeUrl,event);if(same){restoreFocus();locateAnchor();}}
   function explainUnavailable(control,message,{label=false}={}){
     const source=frameProjection,scope=snapshot?.scope;control.setAttribute('aria-disabled','true');control.setAttribute('aria-description',[control.getAttribute('aria-description'),message].filter(Boolean).join(' '));
@@ -446,23 +574,138 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       try{Promise.resolve(onDispatch(dto)).then(showResult,()=>showResult({state:'unconfirmed'}));}catch{showResult({state:'unconfirmed'});} // Only an explicit later link click navigates; never retry here.
     }finally{if(nativeInteraction?.control===a)endNativeInteraction();}});
   }
+  function projectTitle(group){
+    const link=node(doc,'a',{class:'project-title','aria-label':'打开项目 '+group.name,title:group.name});
+    link.dataset.focusKey='project-title:'+group.id;
+    link.append(themeGlyph(group),node(doc,'span',{class:'theme-name'},group.name));
+    appendFreshness(link,group);bindPlannedLink(link,{...group,displayTitle:group.name},'project');
+    return link;
+  }
   function projectCreateEntry(group){
-    const a=node(doc,'a',{class:'square project-create','aria-label':'打开项目以新建聊天 '+group.name,title:'打开原生项目后，继续使用原生控件新建聊天'},'+');bindPlannedLink(a,{...group,displayTitle:group.name},'project',true);a.dataset.focusKey='project-create:'+group.id;return a;
+    const a=node(doc,'a',{class:'square project-create','aria-label':'打开项目以新建聊天 '+group.name,title:'打开原生项目后，继续使用原生控件新建聊天'},'+');if(refined)a.innerHTML=projectIcon('plus');bindPlannedLink(a,{...group,displayTitle:group.name},'project',true);a.dataset.focusKey='project-create:'+group.id;return a;
   }
   const windowGlyph=node(doc,'span',{class:'window-glyph','aria-hidden':'true'});windowGlyph.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M4 5h16v12H9l-5 4z"/></svg>';
   function appendFreshness(parent,value){if(value.freshness==='last-known'||value.membershipFreshness==='last-known'){parent.setAttribute('data-freshness','last-known');parent.setAttribute('aria-description','此前已知的信息，将随正常使用更新。');parent.setAttribute('title',[(parent.getAttribute('title')??''),'此前已知的信息，将随正常使用更新。'].filter(Boolean).join(' — '));}}
-  function row(ref,context=''){const a=node(doc,'a',{class:'row','data-ref-id':ref.id,title:ref.displayTitle});const text=node(doc,'span',{class:'window-title'},ref.displayTitle??ref.nativeTitle);a.append(windowGlyph.cloneNode(true),text);appendFreshness(a,ref);a.dataset.focusKey='ref:'+context+':'+ref.id;if(frameProjection?frameProjection.current?.refId===ref.id:(index?.matches(ref.nativeUrl,adapter.currentURL())??adapter.isCurrent(ref.nativeUrl)))a.setAttribute('aria-current','page');if(ref.available===false)a.setAttribute('aria-disabled','true');if(framed)bindPlannedLink(a,ref);else{const href=adapter.nativeHref?.(ref.nativeUrl);if(href)a.setAttribute('href',href);else a.setAttribute('aria-disabled','true');a.addEventListener('click',e=>{if(!href){e.preventDefault();return;}openRef(ref,e);});}return workingSetRow(a,ref,context);}
+  function row(ref,context=''){const a=node(doc,'a',{class:'row','data-ref-id':ref.id,title:ref.displayTitle});const text=node(doc,'span',{class:'window-title'},ref.displayTitle??ref.nativeTitle);if(!refined||!context.startsWith('home:')&&!context.startsWith('side:'))a.append(windowGlyph.cloneNode(true));a.append(text);appendFreshness(a,ref);a.dataset.focusKey='ref:'+context+':'+ref.id;if(frameProjection?frameProjection.current?.refId===ref.id:(index?.matches(ref.nativeUrl,adapter.currentURL())??adapter.isCurrent(ref.nativeUrl)))a.setAttribute('aria-current','page');if(ref.available===false)a.setAttribute('aria-disabled','true');if(framed)bindPlannedLink(a,ref);else{const href=adapter.nativeHref?.(ref.nativeUrl);if(href)a.setAttribute('href',href);else a.setAttribute('aria-disabled','true');a.addEventListener('click',e=>{if(!href){e.preventDefault();return;}openRef(ref,e);});}return workingSetRow(a,ref,context);}
   function projectSearchRow(project){
     const title=project.nativeName??'名称暂不可用',a=node(doc,'a',{class:'row','data-project-id':project.id,title});
-    a.dataset.focusKey='project:search:'+project.id;a.append(themeGlyph({name:title}),node(doc,'span',{class:'window-title'},title),node(doc,'small',{},'项目'));appendFreshness(a,project);
+    a.dataset.focusKey='project:search:'+project.id;a.append(themeGlyph((refined&&groups.find(g=>g.id===project.id&&g.nativeUrl===project.nativeUrl))||{name:title}),node(doc,'span',{class:'window-title'},title),node(doc,'small',{},'项目'));appendFreshness(a,project);
     if(framed)bindPlannedLink(a,project,'project');
     else{const href=project.available!==false?adapter.nativeHref?.(project.nativeUrl):null;if(href){a.href=href;a.addEventListener('click',e=>openRef(project,e));}else explainUnavailable(a,'当前无法确认项目入口，请返回原生页面继续。');}
     return a;
+  }
+  // One listener set per workspace page. A touch gesture may end a full
+  // browser task before its synthesized click, even after the menu closes.
+  const gesturePages=new WeakSet();
+  function installRowGestures(page){
+    if(!page||gesturePages.has(page))return;
+    gesturePages.add(page);
+    let press=null,spent=null;
+    const show=p=>{
+      if(!p||p!==press||p.shown||!p.link.isConnected||p.trigger.disabled)return;
+      if(menu?.trigger!==p.trigger)p.trigger.click();
+      p.shown=menu?.trigger===p.trigger;
+    };
+    const finish=cancel=>{
+      const p=press;if(!p)return;
+      press=null;win.clearTimeout(p.timer);p.off.abort();
+      if(cancel||p.shown)spent=p;
+      if(cancel&&p.shown&&menu?.trigger===p.trigger)closeMenu(false);
+      if((cancel||p.shown)&&nativeInteraction?.control===p.link)endNativeInteraction();
+    };
+    const move=e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)finish(true);};
+    page.addEventListener('pointerdown',e=>{
+      finish(true);spent=null;
+      if(e.pointerType!=='touch'||!e.isPrimary||e.button!==0)return;
+      const link=e.target.closest?.('.working-set-inline>.row'),trigger=link?.parentNode.querySelector('.working-set-add');
+      if(!trigger||trigger.disabled||workingSetPending)return;
+      const p=press={link,trigger,id:e.pointerId,x:e.clientX,y:e.clientY,shown:false,off:new AbortController()};
+      const cancel=()=>finish(true),opts={capture:true,signal:p.off.signal};
+      for(const type of ['blur','pagehide','resize'])win.addEventListener(type,cancel,{signal:p.off.signal});
+      doc.addEventListener('visibilitychange',cancel,opts);
+      page.addEventListener('scroll',e=>{if(!menu?.n.contains(e.target))cancel();},opts);
+      p.timer=win.setTimeout(()=>show(p),460);
+    },true);
+    page.addEventListener('pointermove',move,true);
+    for(const type of ['lostpointercapture','pointercancel'])page.addEventListener(type,e=>{if(press?.id===e.pointerId)finish(true);},true);
+    page.addEventListener('pointerup',e=>{
+      if(press?.id!==e.pointerId)return;
+      move(e);if(press?.shown&&e.cancelable)e.preventDefault();finish(false);
+    },true);
+    page.addEventListener('contextmenu',e=>{
+      if(press?.link.contains(e.target)){e.preventDefault();show(press);}
+      else if(spent?.link.contains(e.target)&&e.pointerType==='touch')e.preventDefault();
+    },true);
+    page.addEventListener('click',e=>{
+      if(!spent||!(e.pointerType==='touch'&&e.pointerId===spent.id||e.detail>0&&spent.link.contains(e.target)))return;
+      e.preventDefault();e.stopImmediatePropagation();
+      // Chrome can move focus to the link on pointer release, immediately
+      // before sending the compatibility click. Keep Escape on the open menu.
+      if(spent.shown&&menu?.trigger===spent.trigger)menu.n.querySelector('[role="menuitem"]')?.focus({preventScroll:true});
+      spent=null;
+    },true);
+  }
+
+  function fitCardMenu(popup){
+    const box=popup.parentElement.getBoundingClientRect(),header=roots.workspace.scroller.querySelector('.ws-header');
+    const above=box.top-(header?.getBoundingClientRect().bottom??0)-8,below=win.innerHeight-box.bottom-8;
+    if(below<popup.offsetHeight&&above>below){popup.style.top='auto';popup.style.bottom='100%';}
+    else popup.style.top='100%';
+    popup.style.maxHeight=Math.max(40,above,below)+'px';
+  }
+  function rowWithActions(link,ref,context,saved,ownerScope){
+    const title=ref.displayTitle??ref.nativeTitle??'已保存的聊天';
+    const wrap=node(doc,'div',{class:'working-set-row '+(saved?'working-set-saved':'working-set-inline'),role:'group','aria-label':title});
+    wrap.append(link);
+    const actionButton=(action,label,icon=null)=>{
+      const b=button(label,()=>{
+        if(b.disabled||workingSetPending||frameProjection?.scope!==ownerScope)return;
+        if(!saved)closeMenu();void requestWorkingSet(action,ref.id);
+      },label,icon?'square':'');
+      if(icon)graphic(b,icon);
+      b.setAttribute('data-working-set-action',action);b.setAttribute('data-working-set-ref',ref.id);
+      b.dataset.focusKey='workset:'+context+':'+action+':'+ref.id;
+      b.disabled=!!workingSetPending;return b;
+    };
+    if(saved){
+      if(frameProjection.workingSet?.offset!==0||frameProjection.workingSet.items[0]?.id!==ref.id){
+        const top=actionButton('move-top','移到顶部','up');
+        top.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14M6 14l6-6 6 6M12 8v12"/></svg>';
+        wrap.append(top,actionButton('move-up','在工作集中前移','up'));
+      }
+      wrap.append(actionButton('remove','从工作集移除','close'));return wrap;
+    }
+    const trigger=button('聊天操作 '+title,()=>{
+      if(trigger.disabled||workingSetPending||frameProjection?.scope!==ownerScope)return;
+      if(menu?.trigger===trigger){closeMenu();return;}
+      closeMenu(false);
+      const popup=node(doc,'div',{class:'menu row-menu',role:'menu','aria-label':'聊天操作 '+title});
+      const text=link.querySelector('.window-title');
+      if(text&&text.scrollWidth>text.clientWidth+1)popup.append(node(doc,'div',{class:'menu-title'},title));
+      const included=ref.inWorkingSet===true||frameProjection.workingSet?.items?.some(item=>item.id===ref.id);
+      const action=included?actionButton('remove','从工作集移除'):actionButton('add','加入工作集');
+      action.setAttribute('role','menuitem');popup.append(action);
+      popup.addEventListener('keydown',e=>{
+        if(e.isComposing)return;
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu();}
+        else if(e.key==='Tab'){closeMenu();if(e.shiftKey)e.preventDefault();}
+        else if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();action.focus();}
+      });
+      const outside=e=>{if(!e.composedPath().includes(popup)&&!e.composedPath().includes(trigger))closeMenu(false);};
+      menu={n:popup,trigger,outside};trigger.setAttribute('aria-expanded','true');wrap.append(popup);
+      doc.addEventListener('pointerdown',outside,true);
+      fitCardMenu(popup);
+      action.focus({preventScroll:true});
+    },'','square working-set-add');
+    trigger.dataset.focusKey='workset:'+context+':menu:'+ref.id;if(workingSetPending)trigger.setAttribute('aria-disabled','true');
+    trigger.innerHTML=projectIcon('more');trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');
+    wrap.append(trigger);installRowGestures(roots.workspace?.scroller);return wrap;
   }
   function workingSetRow(link,ref,context){
     if(!frameProjection||surface.role!=='workspace'||typeof onWorkingSetRequest!=='function')return link;
     const ownerScope=frameProjection.scope;
     const saved=context==='workset';if(!saved&&(ref.available===false||typeof ref.nativeUrl!=='string'||!ref.nativeUrl))return link;
+    if(refined)return rowWithActions(link,ref,context,saved,ownerScope);
     const wrap=node(doc,'div',{class:'working-set-row'+(saved?'':' working-set-inline'),role:'group','aria-label':ref.displayTitle??ref.nativeTitle??'已保存的聊天',style:'display:flex;align-items:center;flex-wrap:wrap;gap:4px'});link.style.flex='1 1 140px';link.style.minWidth='0';wrap.append(link);
     for(const action of saved?['remove','move-up']:['add']){
       const label=action==='add'?'加入工作集':action==='remove'?'从工作集移除':'在工作集中前移';
@@ -470,10 +713,23 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       const first=action==='move-up'&&frameProjection.workingSet?.offset===0&&frameProjection.workingSet.items[0]?.id===ref.id;control.disabled=!!workingSetPending||first;wrap.append(control);
     }return wrap;
   }
-  async function requestWorkingSet(action,refId){
+  function openProjectSet(group){
+    if(!frameProjection||!chromeUI||workingSetPending)return;
+    const rows=['current','old','unknown'].flatMap(key=>frameRows(group.id,key)?.items??[]);
+    chromeUI.openProjectSet(group,rows,(changes,revision)=>requestWorkingSet('batch',changes,revision));
+  }
+  async function requestWorkingSet(action,refId,revision=null){
+    if(revision!==null&&frameProjection?.workspaceRevision!==revision){chromeUI?.notice('工作集已更新，请重新选择');return;}
     if(!frameProjection||surface.role!=='workspace'||typeof onWorkingSetRequest!=='function'||workingSetPending||stopped)return;
     const attempt={scope:frameProjection.scope,offset:frameWorkingSetOffset};workingSetPending=attempt;workingSetError=null;if(view.worksetOpen)frameWorkingSetOffset=0;requestRender();
-    try{const result=await onWorkingSetRequest({action,refId});if(workingSetPending!==attempt||stopped||frameProjection?.scope!==attempt.scope)return;if(result?.ok!==true)throw Error('working-set-unavailable');}
+    try{
+      const result=await onWorkingSetRequest(action==='batch'?{action,changes:refId}:{action,refId});
+      if(workingSetPending!==attempt||stopped||frameProjection?.scope!==attempt.scope)return;
+      if(result?.ok!==true)throw Error('working-set-unavailable');
+      if(action==='remove'||action==='add'){
+        chromeUI?.notice(action==='remove'?'已移出工作集':'已加入工作集',()=>requestWorkingSet('undo',refId,result.workspaceRevision));
+      }else if(action==='undo'||action==='batch')chromeUI?.notice(action==='undo'?'已撤销':'工作集已更新');
+    }
     catch{if(workingSetPending===attempt&&!stopped&&frameProjection?.scope===attempt.scope){workingSetError='工作集更新失败，请重试。';if(view.worksetOpen&&frameProjection.workingSet?.offset===attempt.offset)frameWorkingSetOffset=attempt.offset;}}
     finally{if(workingSetPending===attempt){workingSetPending=null;if(!stopped&&frameProjection?.scope===attempt.scope)requestRender();}}
   }
@@ -540,8 +796,9 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   }
   async function requestHorizon(value){
     const H=value==='auto'?'auto':Number(value);if(!frameProjection||surface.role!=='workspace'||typeof onHorizonRequest!=='function'||horizonPending||H!=='auto'&&![7,14,30,60,90].includes(H))return;
-    const attempt={scope:frameProjection.scope};horizonPending=attempt;horizonError=null;
-    const args={H,segment:view.segment,anchorRefId:current()?.ref?.id??null};requestRender();
+    const anchor=workspaceAnchor(),attempt={scope:frameProjection.scope,anchor};horizonPending=attempt;horizonError=null;
+    const windows=anchor?visibleWindows({}):[];
+    const args={H,segment:view.segment,anchorRefId:anchor?.refId??null,...(anchor?.projectId?{anchorProjectId:anchor.projectId}:{}),...(windows.length?{rowWindows:windows}:{})};requestRender();
     try{const result=await onHorizonRequest(args);if(horizonPending!==attempt||stopped||frameProjection?.scope!==attempt.scope)return;if(result?.reason==='horizon-refresh-unavailable'){horizonError='时间范围已保存，当前页面尚未确认更新。';return;}if(result?.ok!==true)throw Error('horizon-unavailable');}
     catch{if(horizonPending===attempt&&!stopped&&frameProjection?.scope===attempt.scope)horizonError='时间范围更新失败，请重试。';}
     finally{if(horizonPending===attempt){horizonPending=null;if(!stopped&&frameProjection?.scope===attempt.scope)requestRender();}}
@@ -564,8 +821,13 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     },previous?'上一页':'显示更多','more');if(waiting)control.setAttribute('aria-disabled','true');parent.append(control);};
     if(found.hasMore)add(false);if(found.offset>0)add(true);
   }
-  function requestFrameSearch(offset=0,trigger=null){frameSearchOffset=offset;frameSearchWaiting=true;requestFrame({search:{query:searchQuery,projectId:searchTheme,offset,limit:24}},false,false,trigger);}
-  function closeFrameSearch(){searchQuery=null;searchTheme=null;frameSearchWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
+  function requestFrameSearch(offset=0,trigger=null){
+    frameSearchOffset=offset;frameSearchWaiting=true;
+    if(!searchQuery.trim())forgetSearch();
+    else if(searchTrail?.key!==searchKey()){forgetSearch();startSearchTrail();}
+    requestFrame({search:{query:searchQuery,projectId:searchTheme,offset,limit:24}},false,false,trigger);
+  }
+  function closeFrameSearch(){remember();searchQuery=null;searchTheme=null;frameSearchWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
   function requestFrameWorkingSet(offset=0){frameWorkingSetOffset=offset;frameWorkingSetWaiting=true;requestFrame({workingSet:{offset,limit:24}});}
   function closeFrameWorkingSet(){view.worksetOpen=false;frameWorkingSetWaiting=false;projectionRequest++;render();requestFrame();onPresentationRequest({kind:'show-workspace'});}
   function frameRows(groupId,list){const selected=frameProjection.selection;if(selected&&selected.groupId===groupId&&selected.list===list)return selected;return groupId===null?frameProjection.entries[list]:frameGroups(frameProjection).find(g=>g.id===groupId)?.lists[list];}
@@ -575,6 +837,93 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
   function frameIsPaged(page,groupId,list){return page.paged===true||page.limit>=Math.min(200,frameRowPaging?.key===rowPagingKey(frameProjection,groupId,list)?frameRowPaging.limit:200);}
   function moreFrame(page,groupId,list){const paged=frameIsPaged(page,groupId,list);requestFrame({...(groupId===null?{}:{groupId}),list,rowOffset:paged?page.offset+page.items.length:page.offset,rowLimit:paged?page.limit:Math.min(200,page.limit+12)});}
 
+  function moreLabel(page,groupId,kind){
+    if(frameIsPaged(page,groupId,kind))return '下一页';
+    if(!refined)return '显示更多';
+    const next=Math.min(12,200-page.limit,page.total-page.offset-page.items.length);
+    return Number.isSafeInteger(next)&&next>0?'再显示 '+next+' 条':kind==='current'?'更多近期聊天':'更多聊天';
+  }
+  // Tie the continuation to the actual focused pager. When a delayed result
+  // arrives after focus has moved elsewhere it must not steal focus back.
+  const loadIntents=new WeakMap();
+  function trackMore(control,page,groupId,kind,key){
+    loadIntents.set(control,{scope:frameProjection.scope,groupId,kind,key,seen:new Set(page.items.map(ref=>ref.id))});
+  }
+  function loadedRowFocus(control){
+    const intent=loadIntents.get(control);
+    if(intent&&intent.scope===frameProjection?.scope){
+      const page=frameRows(intent.groupId,intent.kind);
+      if(page&&!page.hasMore){
+        const first=page.items.find(ref=>!intent.seen.has(ref.id)&&!(surface.role==='sidebar'&&intent.groupId&&managedMember(intent.groupId,ref.id)));
+        if(first)return 'ref:'+intent.key+':'+first.id;
+      }
+    }
+    return control.dataset.focusKey;
+  }
+  // Read the currently painted positions (including a partly reversed
+  // animation), then animate only displaced cards in the same column.
+  const shifts=new WeakMap(),reveals=new WeakMap();
+  function measureDisclosure(toggle,side){
+    const root=side?roots.sidebar:roots.workspace;
+    const key=toggle.dataset.focusKey,box=toggle.getBoundingClientRect();
+    if(!Number.isFinite(box.top))return null;
+    remember();
+    const motion=!win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const card=toggle.closest?.('.card'),positions=new Map();
+    if(motion&&card)for(const child of card.parentNode.children){
+      if(child.style.left!==card.style.left||child.offsetTop<=card.offsetTop)continue;
+      positions.set(child.getAttribute('data-theme-id'),child.getBoundingClientRect().top);
+    }
+    const caret=toggle.querySelector('svg');
+    const rotation=motion&&caret?win.getComputedStyle(caret).transform:null;
+    const oldHeight=card?.offsetHeight??0;
+    // Read animated positions first, then remove the obsolete clip BEFORE
+    // the card shrinks. A stale inset can occlude the disclosure itself.
+    if(card){
+      reveals.get(card)?.cancel();
+      for(const child of card.parentNode.children){
+        if(positions.has(child.getAttribute('data-theme-id')))shifts.get(child)?.cancel();
+      }
+    }
+    return ()=>{
+      const fresh=toggle.isConnected?toggle:[...root.shadow.querySelectorAll('.old')].find(n=>n.dataset.focusKey===key);
+      if(!fresh)return;
+      const scroller=side?root.shadow.querySelector('.themes'):root.scroller;
+      if(scroller&&!(side&&nativeSidebar)){
+        const change=fresh.getBoundingClientRect().top-box.top;
+        if(Math.abs(change)>.5){scroller.scrollTop+=change;remember();}
+      }
+      if(!motion)return;
+      const nextCard=fresh.closest('.card'),step=Math.abs((nextCard?.offsetHeight??0)-oldHeight);
+      const easing='cubic-bezier(.2,.76,.24,1)';
+      let duration=175;
+      if(nextCard&&positions.size){
+        const shifted=[];
+        for(const child of nextCard.parentNode.children){
+          const before=positions.get(child.getAttribute('data-theme-id'));if(before===undefined)continue;
+          const after=child.getBoundingClientRect().top;
+          if(Math.min(before,after)>=win.innerHeight)continue;
+          const dy=before-after;
+          if(Math.abs(dy)>.5)shifted.push([child,dy]);
+        }
+        if(shifted.length&&step>0)duration*=Math.min(1,Math.abs(shifted[0][1])/step);
+        for(const [child,dy] of shifted)shifts.set(child,child.animate?.([{transform:'translateY('+dy+'px)'},{transform:'none'}],{duration,easing}));
+      }
+      if(nextCard&&nextCard.offsetHeight>oldHeight){
+        reveals.set(nextCard,nextCard.animate?.([{clipPath:'inset(0 0 '+step+'px 0 round 18px)'},{clipPath:'inset(0 round 18px)'}],{duration,easing}));
+      }
+      const icon=fresh.querySelector('svg');
+      if(icon&&rotation){
+        reveals.get(icon)?.cancel();
+        reveals.set(icon,icon.animate?.([{transform:rotation},{transform:win.getComputedStyle(icon).transform}],{duration,easing}));
+      }
+      const body=fresh.nextElementSibling;
+      if(body){
+        reveals.get(body)?.cancel();
+        if(!body.hidden)reveals.set(body,body.animate?.([{opacity:.2},{opacity:1}],{duration,easing}));
+      }
+    };
+  }
   function frameMembers(group,parent,side){
     const key=(side?'side:':'home:')+group.id;
     // The owner's total describes known members, independently of the current
@@ -588,13 +937,45 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const focusKey=(kind,action)=>JSON.stringify(['free-member',frameProjection.scope,side?'sidebar':'workspace',group.id,kind,action]);
     for(const kind of ['current','old','unknown']){
       const page=frameRows(group.id,kind);if(!page||page.total===0)continue;let list=parent;
+      const appendRows=()=>{
+        for(const ref of page.items)if(!side||!managedMember(group.id,ref.id))list.append(row(ref,key));
+        if(page.hasMore){const more=button(kind==='old'?'显示更多旧'+entryName()+' '+group.name:kind==='unknown'?'显示更多已知'+entryName():'显示更多近期'+entryName(),()=>{if(refined)trackMore(more,page,group.id,kind,key);moreFrame(page,group.id,kind);},moreLabel(page,group.id,kind),'more');more.dataset.focusKey=focusKey(kind,'more');list.append(more);}
+        if(page.offset>0){const previous=button('返回前页 '+group.name,()=>requestFrame({groupId:group.id,list:kind,rowOffset:Math.max(0,page.offset-page.limit),rowLimit:page.limit}),'上一页','more');previous.dataset.focusKey=focusKey(kind,'previous');list.append(previous);}
+      };
       if(kind==='old'){
-        const ownerView=view,open=view.oldOpen.has(key),toggle=button('展开旧'+entryName()+' '+group.name,()=>{view.oldOpen.has(key)?view.oldOpen.delete(key):view.oldOpen.add(key);render();if(view.oldOpen.has(key))reopenFrameWindow(group.id,'old');},'','square old',()=>currentProjectControl(toggle,ownerView,side?'sidebar':'workspace'));toggle.innerHTML=chevron;toggle.dataset.focusKey=focusKey(kind,'toggle');toggle.setAttribute('aria-expanded',String(open));parent.append(toggle);if(!open)continue;list=node(doc,'div',{class:'old-list'});parent.append(list);
+        const ownerView=view,open=view.oldOpen.has(key);
+        const label=refined?'更早的聊天 '+group.name:'展开旧'+entryName()+' '+group.name;
+        const toggle=button(label,()=>{
+          const paint=refined?measureDisclosure(toggle,side):null;
+          view.oldOpen.has(key)?view.oldOpen.delete(key):view.oldOpen.add(key);
+          // Repaint only this member list. If the current context would
+          // enter or leave the card, let the page reconcile its extra row.
+          if(refined&&!side&&!page.items.some(r=>r.id===frameProjection.current?.refId)){
+            closeMenu(false);
+            const expanded=view.oldOpen.has(key);
+            toggle.setAttribute('aria-expanded',String(expanded));list.hidden=!expanded;
+            if(expanded)appendRows();else list.replaceChildren();
+            layoutCards();emitView();
+          }else render();
+          paint?.();
+          if(view.oldOpen.has(key))reopenFrameWindow(group.id,'old');
+        },'','square old',()=>currentProjectControl(toggle,ownerView,side?'sidebar':'workspace'));
+        toggle.dataset.focusKey=focusKey(kind,'toggle');toggle.setAttribute('aria-expanded',String(open));
+        if(refined){
+          toggle.innerHTML=projectIcon('down');toggle.append(node(doc,'span',{},'更早的聊天'));
+          toggle.setAttribute('aria-controls',token+'-old-'+encodeURIComponent(key));
+          if(!open&&page.items.some(ref=>ref.id===frameProjection.current?.refId)){
+            toggle.setAttribute('data-contains-current','true');toggle.setAttribute('aria-description','包含当前聊天');
+          }
+        }else toggle.innerHTML=chevron;
+        parent.append(toggle);
+        if(!open&&!refined)continue;
+        list=node(doc,'div',{class:'old-list'});
+        if(refined){list.id=toggle.getAttribute('aria-controls');list.hidden=!open;}
+        parent.append(list);if(!open)continue;
       }
       if(kind==='unknown'){const undated=node(doc,'div',{class:'undated-members','aria-label':'活动时间未确定的'+entryName(),title:'项目归属已知，活动时间尚未确定。'});list.append(undated);list=undated;}
-      for(const ref of page.items)if(!side||!managedMember(group.id,ref.id))list.append(row(ref,key));
-      if(page.hasMore){const more=button(kind==='old'?'显示更多旧'+entryName()+' '+group.name:kind==='unknown'?'显示更多已知'+entryName():'显示更多近期'+entryName(),()=>moreFrame(page,group.id,kind),frameIsPaged(page,group.id,kind)?'下一页':'显示更多','more');more.dataset.focusKey=focusKey(kind,'more');list.append(more);}
-      if(page.offset>0){const previous=button('返回前页 '+group.name,()=>requestFrame({groupId:group.id,list:kind,rowOffset:Math.max(0,page.offset-page.limit),rowLimit:page.limit}),'上一页','more');previous.dataset.focusKey=focusKey(kind,'previous');list.append(previous);}
+      appendRows();
     }
   }
   function members(group,parent,side=false){
@@ -618,7 +999,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(!total&&!inventoryTotal)return;
     const standaloneCurrent=side&&frameProjection&&!current().selected?current().ref:null;
     if(standaloneCurrent&&total===1&&inventoryTotal===1&&page?.items[0]?.id===standaloneCurrent.id)return;
-    const key=(side?'side:':'home:')+'inventory:'+kind,label=kind==='noProject'?'无项目聊天':'其他已知聊天';
+    const key=(side?'side:':'home:')+'inventory:'+kind,label=refined?(kind==='noProject'?'未加入项目':'归属待确认'):(kind==='noProject'?'无项目聊天':'其他已知聊天');
     // UNKNOWN remains a separate fact. The disclosure is presentation, never
     // membership approval; the same references remain in known search.
     const compact=kind==='unknown',owner=side?'side':'home';
@@ -641,31 +1022,60 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       const cap=view.capacities.get(key)??5;
       for(const ref of page?.items??rows.slice(0,cap))if(ref.id!==standaloneCurrent?.id)body.append(row(ref,key));
       if(!total)body.append(node(doc,'p',{},'此区间没有记录；仍可查找其他已知聊天。'));
-      if(page?.hasMore||!page&&total>cap)body.append(button('显示更多'+label,()=>{if(page)moreFrame(page,null,kind);else{remember();view.capacities.set(key,cap+12);render();}},page&&frameIsPaged(page,null,kind)?'下一页':'显示更多','more'));
+      if(page?.hasMore||!page&&total>cap){
+        const more=button('显示更多'+label,()=>{if(page){if(refined)trackMore(more,page,null,kind,key);moreFrame(page,null,kind);}else{remember();view.capacities.set(key,cap+12);render();}},page?moreLabel(page,null,kind):'显示更多','more');
+        body.append(more);
+      }
       if(page?.offset>0)body.append(button('返回前页'+label,()=>requestFrame({list:kind,rowOffset:Math.max(0,page.offset-page.limit),rowLimit:page.limit}),'上一页','more'));
     }
-    list.append(body);parent.append(list);
+    list.append(body);
+    if(refined&&!side){
+      let inventory=parent.querySelector('.free-inventory');
+      if(!inventory){inventory=node(doc,'div',{class:'free-inventory'});parent.append(inventory);}
+      inventory.append(list);
+    }else parent.append(list);
   }
-  function themeGlyph(g){const n=node(doc,'span',{class:'theme-glyph','aria-hidden':'true'}),kind=g.icon==null||g.icon==='◇'?defaultIcon(g.name):g.icon;n.dataset.icon=kind??'collection';if(iconPaths[kind])n.innerHTML=svgIcon(kind);else n.textContent=kind??'◇';return n;}
+  function themeGlyph(g){
+    if(refined){
+      const kind=g.icon&&g.icon!=='◇'?g.icon:'folder';
+      const glyph=node(doc,'span',{class:'theme-glyph','aria-hidden':'true'});
+      glyph.dataset.icon=kind;glyph.innerHTML=projectIcon(kind);
+      if(typeof g.color==='string'&&/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(g.color))glyph.style.color=g.color;
+      return glyph;
+    }
+    const n=node(doc,'span',{class:'theme-glyph','aria-hidden':'true'}),kind=g.icon==null||g.icon==='◇'?defaultIcon(g.name):g.icon;n.dataset.icon=kind??'collection';if(iconPaths[kind])n.innerHTML=svgIcon(kind);else n.textContent=kind??'◇';return n;}
   function locateAnchor(){if(!pendingAnchor||!snapshot||!roots)return;if(pendingAnchor.scope!==snapshot.scope){pendingAnchor=null;return;}if(!adapter.isCurrent(pendingAnchor.ref.nativeUrl))return;const result=adapter.restoreSnippet?.(pendingAnchor.ref,pendingAnchor.anchor);pendingAnchor=null;anchorFeedback=result?.ok?null:'无法唯一定位已保存片段。消息可能已变化，请使用原生搜索。';if(anchorFeedback){roots.sidebar.shadow.querySelector('.anchor-feedback')?.remove();roots.sidebar.shadow.append(node(doc,'p',{class:'anchor-feedback',role:'status'},anchorFeedback));}}
   function showWorkingSet(notify=true){if(!view)return;if(frameProjection&&surface.role==='sidebar'){if(notify)onPresentationRequest({kind:'show-working-set'});return;}remember();if(frameProjection)frameWindowsSuspended=true;view.mode='workspace';view.worksetOpen=true;searchQuery=null;searchTheme=null;frameWorkingSetOffset=0;frameWorkingSetWaiting=!!frameProjection;render();layout();if(frameProjection)requestFrameWorkingSet();if(framed&&notify)onPresentationRequest({kind:'show-working-set'});}
-  function findKnown(theme=null,notify=true){if(!view)return;if(frameProjection&&surface.role==='sidebar'){if(notify)onPresentationRequest({kind:'search-known',themeId:theme});return;}remember();if(frameProjection)frameWindowsSuspended=true;view.mode='workspace';view.worksetOpen=false;searchQuery='';searchTheme=theme;searchCapacity=24;frameSearchOffset=0;frameSearchWaiting=!!frameProjection;render();layout();requestWorkspaceFocus('input');if(frameProjection)requestFrameSearch();if(framed&&notify)onPresentationRequest({kind:'search-known',themeId:theme});}
+  function findKnown(theme=null,notify=true){
+    if(!view)return;
+    if(frameProjection&&surface.role==='sidebar'){if(notify)onPresentationRequest({kind:'search-known',themeId:theme});return;}
+    remember();
+    if(frameProjection)frameWindowsSuspended=true;
+    if(!frameProjection||searchTrail?.scope!==frameProjection.scope||searchTrail?.theme!==theme)forgetSearch();
+    if(searchTrail)searchTrail.restore=true;
+    view.mode='workspace';view.worksetOpen=false;searchQuery=searchTrail?.query??'';searchTheme=theme;
+    searchCapacity=24;frameSearchOffset=searchTrail?.offset??0;frameSearchWaiting=!!frameProjection;
+    render();layout();requestWorkspaceFocus('input',{preventScroll:true});
+    if(frameProjection)requestFrameSearch(frameSearchOffset);
+    if(framed&&notify)onPresentationRequest({kind:'search-known',themeId:theme});
+  }
   function closeMenu(focus=true){if(!menu)return;const prior=menu;menu=null;prior.n.remove();prior.trigger.setAttribute('aria-expanded','false');doc.removeEventListener('pointerdown',prior.outside,true);if(focus&&prior.trigger.isConnected)prior.trigger.focus({preventScroll:true});}
   function themeActions(g,head){const trigger=graphic(button((free()?'项目操作 ':'主题操作 ')+g.name,()=>{
       if(menu?.trigger===trigger){closeMenu();return;}closeMenu(false);const popup=node(doc,'div',{class:'menu',role:'menu','aria-label':(free()?'项目操作 ':'主题操作 ')+g.name});
       const item=(label,fn)=>{const b=button(label,()=>{closeMenu(false);fn();},label,'');b.setAttribute('role','menuitem');popup.append(b);};
-      if(onManage&&!free())item('编辑主题',()=>onManage({workspaceId:g.id}));item(free()?'查找此项目':'查找此主题',()=>findKnown(g.id));
+      if(refined)popup.append(node(doc,'div',{class:'menu-title'},g.name));
+      if(onManage&&!free())item('编辑主题',()=>onManage({workspaceId:g.id}));item(free()?'查找此项目':'查找此主题',()=>findKnown(g.id));if(refined)item('编辑工作集',()=>openProjectSet(g));
       // Tab exits the menu: backward to its trigger, forward to the next control.
-      popup.addEventListener('keydown',e=>{const items=[...popup.querySelectorAll('button')],i=items.indexOf(doc.activeElement?.shadowRoot?.activeElement??popup.getRootNode().activeElement);if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu();}else if(e.key==='Tab'){closeMenu();if(e.shiftKey)e.preventDefault();}else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:items.length-1))%items.length]?.focus();}});
-      const outside=e=>{if(!e.composedPath().includes(popup)&&!e.composedPath().includes(trigger))closeMenu(false);};menu={n:popup,trigger,outside};trigger.setAttribute('aria-expanded','true');head.append(popup);doc.addEventListener('pointerdown',outside,true);popup.querySelector('button')?.focus();
-    },'','square card-actions'),'more');trigger.dataset.focusKey='actions:'+g.id;trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');head.append(trigger);}
+      popup.addEventListener('keydown',e=>{if(e.isComposing)return;const items=[...popup.querySelectorAll('button')],i=items.indexOf(doc.activeElement?.shadowRoot?.activeElement??popup.getRootNode().activeElement);if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu();}else if(e.key==='Tab'){if(refined&&(e.shiftKey?i>0:i<items.length-1))return;closeMenu();if(e.shiftKey)e.preventDefault();}else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:items.length-1))%items.length]?.focus();}});
+      const outside=e=>{if(!e.composedPath().includes(popup)&&!e.composedPath().includes(trigger))closeMenu(false);};menu={n:popup,trigger,outside};trigger.setAttribute('aria-expanded','true');head.append(popup);doc.addEventListener('pointerdown',outside,true);if(refined)fitCardMenu(popup);popup.querySelector('button')?.focus({preventScroll:refined});
+    },'','square card-actions'),'more');if(refined)trigger.innerHTML=projectIcon('more');trigger.dataset.focusKey='actions:'+g.id;trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');head.append(trigger);}
   function focusState(){
     if(framed&&doc.hasFocus?.()===false)return null;
     for(const root of [roots?.sidebar,roots?.workspace]){
       const n=root?.shadow?.activeElement;
       // A render retires the menu; restore its focus to the surviving control.
       if(n&&menu?.n.contains(n))return {root,key:menu.trigger.dataset.focusKey};
-      if(n?.dataset.focusKey)return {root,key:n.dataset.focusKey,start:n.selectionStart,end:n.selectionEnd};
+      if(n?.dataset.focusKey)return {root,key:refined?loadedRowFocus(n):n.dataset.focusKey,start:n.selectionStart,end:n.selectionEnd};
     }
     return ownedFocusCurrent(pendingOwnedFocus)&&!pendingOwnedFocus.focus.root.shadow.activeElement?{...pendingOwnedFocus.focus,restoration:pendingOwnedFocus}:null;
   }
@@ -730,17 +1140,17 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
        const active=current().ref;if(active&&managedMember(g.id,active.id))block.append(node(doc,'div',{class:'current-context','data-ref-id':active.id,'aria-current':'page'},active.displayTitle??active.nativeTitle??'当前聊天'));
        const children=node(doc,'div',{class:'children'});members(g,children,true);block.append(children);list.append(block);continue;
       }
-      const block=node(doc,'section',{class:'group'}),ownerView=view;const toggle=button((free()?'侧栏项目 ':'侧栏主题 ')+g.name,()=>{if(framed){if(!chooseSidebar(g.id,!view.sidebarOpen.has(g.id))){render();return;}}else view.sidebarOpen.has(g.id)?view.sidebarOpen.delete(g.id):view.sidebarOpen.add(g.id);render();if(frameProjection&&view.sidebarOpen.has(g.id))reopenFrameWindow(g.id,'current');},'','theme-toggle',()=>currentProjectControl(toggle,ownerView,'sidebar'));toggle.dataset.focusKey='theme:'+g.id;toggle.setAttribute('data-current-project',String(g.id===selected?.id));toggle.append(themeGlyph(g),node(doc,'span',{class:'theme-name',title:g.name},g.name));appendFreshness(toggle,g);const disclosure=node(doc,'span',{class:'theme-disclosure','aria-hidden':'true'});disclosure.innerHTML=chevron;toggle.append(disclosure);toggle.setAttribute('aria-expanded',String(view.sidebarOpen.has(g.id)));if(framed&&free()){const head=node(doc,'div',{class:'project-group-head'});head.append(toggle,projectCreateEntry(g));block.append(head);}else block.append(toggle);
+      const block=node(doc,'section',{class:'group'}),ownerView=view;const toggle=button((free()?'侧栏项目 ':'侧栏主题 ')+g.name,()=>{if(framed){if(!chooseSidebar(g.id,!view.sidebarOpen.has(g.id))){render();return;}}else view.sidebarOpen.has(g.id)?view.sidebarOpen.delete(g.id):view.sidebarOpen.add(g.id);render();if(frameProjection&&view.sidebarOpen.has(g.id))reopenFrameWindow(g.id,'current');},'','theme-toggle',()=>currentProjectControl(toggle,ownerView,'sidebar'));toggle.dataset.focusKey='theme:'+g.id;toggle.setAttribute('data-current-project',String(g.id===selected?.id));if(!refined){toggle.append(themeGlyph(g),node(doc,'span',{class:'theme-name',title:g.name},g.name));appendFreshness(toggle,g);}const disclosure=node(doc,'span',{class:'theme-disclosure','aria-hidden':'true'});disclosure.innerHTML=refined?projectIcon('down'):chevron;toggle.append(disclosure);toggle.setAttribute('aria-expanded',String(view.sidebarOpen.has(g.id)));if(framed&&free()){const head=node(doc,'div',{class:'project-group-head'});if(refined)head.append(projectTitle(g),projectCreateEntry(g),toggle);else head.append(toggle,projectCreateEntry(g));block.append(head);}else block.append(toggle);
       if(view.sidebarOpen.has(g.id)){const children=node(doc,'div',{class:'children'});members(g,children,true);block.append(children);}list.append(block);}
     if(frameProjection){if(frameProjection.groups.offset>0)list.append(button('返回前页项目',()=>requestFrame({offset:Math.max(0,frameProjection.groups.offset-frameProjection.groups.limit)}),'上一页项目','more'));if(frameProjection.groups.hasMore)list.append(button('显示更多项目',()=>requestFrame({offset:frameProjection.groups.offset+frameProjection.groups.limit}),'显示更多项目','more'));}
     const independent=current().independent;if(independent&&!frameProjection){const context=node(doc,'div',{class:'current-context'});context.append(row(independent));list.append(context);}if(free()){appendFreeList(list,'noProject',0,true);appendFreeList(list,'unknown',0,true);}if(frameProjection&&selected)appendCurrentContext(list);panel.append(list);if(framed)panel.append(node(doc,'slot',{name:'native-candidates'}));panel.append(footer);const settingsStyle=node(doc,'style');settingsStyle.textContent=sidebarSettingsStyle;panel.append(settingsStyle);side.append(panel);if(!nativeSidebar)list.scrollTop=view.sidebarScroll??0;if(nativeSidebar&&!nativeScrollRestored.has(view)){nativeScrollRestored.add(view);onSidebarRestore(view.sidebarViewport?.scroll??null);selectionPending=false;}applyRestoredSidebarScroll(list);list.addEventListener('scroll',()=>{if(!stopped&&view&&roots?.sidebar?.shadow.querySelector('.themes')===list){rememberSidebarScroll(list);emitView();}},{passive:true});sidebarKey=nextSidebarKey;sidebarDirty=false;locateCurrent();
     }
     if(!roots.workspace){restoreOwnedFocus(focused);emitView();try{onSidebarLayout();}catch{}return;}
-    const shadow=roots.workspace.shadow;const prior=shadow.querySelector('.workspace');if(prior)prior.remove();const page=node(doc,'div',{class:'workspace',tabindex:'-1','aria-label':free()?'工作空间':'主题工作区','data-focus-key':'workspace','data-segment':String(view.segment)});roots.workspace.scroller=page;const specialKey=frameProjection?(searchQuery!==null?JSON.stringify(['search',searchQuery,searchTheme,frameSearchOffset]):view.worksetOpen?JSON.stringify(['workingSet',frameWorkingSetOffset]):null):null;workspacePages.set(page,{view,specialKey});page.addEventListener('scroll',()=>{if(roots?.workspace?.scroller===page&&view.mode==='workspace'&&roots.workspace.n.style.display!=='none'){rememberWorkspaceScroll(page);emitView();}},{passive:true});
+    const shadow=roots.workspace.shadow;const prior=shadow.querySelector('.workspace');if(prior)prior.remove();const page=node(doc,'div',{class:'workspace',tabindex:'-1','aria-label':free()?'工作空间':'主题工作区','data-focus-key':'workspace','data-segment':String(view.segment)});roots.workspace.scroller=page;const specialKey=frameProjection?(searchQuery!==null?searchKey():view.worksetOpen?JSON.stringify(['workingSet',frameWorkingSetOffset]):null):null;workspacePages.set(page,{view,specialKey});page.addEventListener('scroll',()=>{if(roots?.workspace?.scroller===page&&view.mode==='workspace'&&roots.workspace.n.style.display!=='none'){rememberWorkspaceScroll(page);emitView();}},{passive:true});
     renderNavigationFeedback(page);
     const currentSlot=frameProjection&&searchQuery===null&&!view.worksetOpen?node(doc,'div',{class:'current-slot'}):null;
     let workspaceSettingsTrigger=null;
-    if(frameProjection&&surface.role==='workspace'){
+    if(!refined&&frameProjection&&surface.role==='workspace'){
       const settingsScope=frameProjection.scope,settingsView=view,settingsLive=()=>!stopped&&frameProjection?.scope===settingsScope;
       // Reject retired controls before they can advance the navigation intent.
       const settingsButton=(label,fn,text='',cls='square')=>{const control=button(label,fn,text,cls,()=>settingsLive()&&roots?.workspace?.scroller===page&&currentProjectControl(control,settingsView,'workspace'));return control;};
@@ -790,6 +1200,25 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       top.append(title,graphic(button(free()?'关闭已知查找':'关闭派生查找',closeFrameSearch),'close'));section.append(top);
       const input=node(doc,'input',{'aria-label':'已知聊天查找输入',placeholder:'输入项目、聊天名称或已保存片段','data-focus-key':'search-input',type:'search',maxlength:'200'});input.value=searchQuery;
       const results=node(doc,'div',{class:'search-results'}),loading=node(doc,'p',{role:'status'},'正在查找已知记录…');
+      results.addEventListener('click',event=>rememberSearchHit(event,page,results),true);
+      section.addEventListener('keydown',event=>{
+        if(!event.isTrusted||event.defaultPrevented||event.isComposing||composing||event.keyCode===229||
+           event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||roots?.workspace?.scroller!==page||
+           view.mode!=='workspace'||searchQuery===null)return;
+        if(event.key==='Escape'){event.preventDefault();advanceNavigationIntent();closeFrameSearch();return;}
+        if(frameSearchWaiting||!['ArrowDown','ArrowUp','Enter'].includes(event.key))return;
+        const rows=[...results.querySelectorAll('a')],i=rows.indexOf(event.target);
+        if(!rows.length||i<0&&event.target!==input)return;
+        const first=rows.find(n=>n.hasAttribute('data-search-hit'))??rows[0];
+        if(event.key==='Enter'){
+          if(event.target===input&&searchQuery.trim()&&!event.repeat&&first.getAttribute('aria-disabled')!=='true'){
+            event.preventDefault();first.click();
+          }
+          return;
+        }
+        const target=event.key==='ArrowUp'?rows[i-1]??input:i<0?first:rows[i+1]??rows[i];
+        event.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
+      });
       const display=()=>{
         const label=groups.find(g=>g.id===searchTheme)?.name??'查找已知项目与聊天';
         if(title.title!==label)title.textContent=title.title=label;
@@ -819,7 +1248,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
           }
         }
         if(!found.total)results.append(node(doc,'p',{role:'status'},'未找到已知记录。可以继续使用原生搜索。'));
-        frameListPager(results,'search',found);
+        frameListPager(results,'search',found);restoreSearchResults(page,results);
       };
       const commitSearch=()=>{
         if(stopped||roots?.workspace?.scroller!==page||view.mode!=='workspace'||searchQuery===null)return;
@@ -862,19 +1291,39 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       const workset=node(doc,'section',{class:'search working-set','aria-label':'当前工作集'}),top=node(doc,'div',{class:'search-top'});top.append(node(doc,'strong',{},'当前工作集'),button(free()?'返回工作空间':'返回主题视图',()=>{view.worksetOpen=false;render();},free()?'返回工作空间':'返回主题','more'));workset.append(top,node(doc,'p',{},'只保存'+entryName()+'引用与人工顺序，点击后打开。草稿与任务运行状态由原生页面保留。'));const saved=snapshot.preferences?.workingSet?.value??{refs:[],current:null};for(const id of saved.refs){const ref=index.byId(id);if(ref)workset.append(row(ref,'workset'));else workset.append(node(doc,'p',{class:'failed-ref'},'暂时无法打开的引用 '+id));}if(!saved.refs.length)workset.append(node(doc,'p',{},'还没有'+entryName()+'。可在工作空间管理中加入'+entryName()+'。'));if(onManage)workset.append(button('编辑当前工作集',()=>onManage(), '整理工作集','more'));page.append(workset);
     }else{
       const board=node(doc,'div',{class:'workspace-layout'}),core=node(doc,'div',{class:'workspace-core'});
+      board.append(core);
+      if(!refined){
       const arrows=node(doc,'div',{class:'arrows','aria-label':free()?'工作空间区间导航':'主题区间导航'});
       if(view.segment>0)arrows.append(graphic(button('较近的'+span()+'日',()=>{if(frameProjection){requestFrame({segment:view.segment-1,offset:0},view.segment===1,true);return;}view.segment--;view.scroll=0;render();if(view.segment===0)onCurrentWorkspaceEntry();calibrationEntry();}),'up'));
-      const down=graphic(button('较早的'+span()+'日',()=>{if(frameProjection){requestFrame({segment:view.segment+1,offset:0},false,true);return;}view.segment++;view.scroll=0;render();calibrationEntry();}),'down');down.disabled=frameProjection?!frameProjection.navigation.hasOlder:view.segment>=Math.max(groups.reduce((max,g)=>Math.max(max,g.segment??0),0),free()?snapshot.refs.reduce((max,r)=>Math.max(max,(r.activityDecision??r.activity)?.segment??0),0):0);arrows.append(down);if(workspaceSettingsTrigger)arrows.append(workspaceSettingsTrigger);board.append(core,arrows);page.append(board);if(currentSlot)core.append(currentSlot);
+      const down=graphic(button('较早的'+span()+'日',()=>{if(frameProjection){requestFrame({segment:view.segment+1,offset:0},false,true);return;}view.segment++;view.scroll=0;render();calibrationEntry();}),'down');down.disabled=frameProjection?!frameProjection.navigation.hasOlder:view.segment>=Math.max(groups.reduce((max,g)=>Math.max(max,g.segment??0),0),free()?snapshot.refs.reduce((max,r)=>Math.max(max,(r.activityDecision??r.activity)?.segment??0),0):0);arrows.append(down);if(workspaceSettingsTrigger)arrows.append(workspaceSettingsTrigger);board.append(arrows);
+      }
+      page.append(board);if(currentSlot)core.append(currentSlot);
       const cards=node(doc,'div',{class:'cards'});
       for(const g of (frameProjection?groups:groups.filter(g=>g.segment===view.segment||(free()&&g.segment===null&&view.segment===0)))){
         const card=node(doc,'section',{class:'card','data-theme-id':g.id,...(frameProjection?{tabindex:'-1','data-focus-key':'project:'+g.id}:{})}),head=node(doc,'div',{class:'card-head'}),title=node(doc,'h2'),list=node(doc,'div',{class:'members'});
-        title.append(themeGlyph(g),node(doc,'span',{class:'theme-name',title:g.name},g.name));appendFreshness(title,g);head.append(title);if(framed&&free())head.append(projectCreateEntry(g));if(!framed&&free()&&adapter.projectCreateHref?.(g)){const a=node(doc,'a',{href:adapter.projectCreateHref(g),class:'square project-create','aria-label':'在项目中新建聊天 '+g.name,title:'在项目中新建聊天 '+g.name},'+');a.addEventListener('click',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){clearTimePolicyNotice();view.mode='reading';layout();adapter.openNative(a.href,e);}});head.append(a);}themeActions(g,head);card.append(head);members(g,list);card.append(list);cards.append(card);
+        if(refined)title.append(projectTitle(g));
+        else{title.append(themeGlyph(g),node(doc,'span',{class:'theme-name',title:g.name},g.name));appendFreshness(title,g);}
+        head.append(title);if(refined)themeActions(g,head);
+        if(framed&&free())head.append(projectCreateEntry(g));if(!framed&&free()&&adapter.projectCreateHref?.(g)){const a=node(doc,'a',{href:adapter.projectCreateHref(g),class:'square project-create','aria-label':'在项目中新建聊天 '+g.name,title:'在项目中新建聊天 '+g.name},'+');a.addEventListener('click',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){clearTimePolicyNotice();view.mode='reading';layout();adapter.openNative(a.href,e);}});head.append(a);}if(!refined)themeActions(g,head);card.append(head);members(g,list);card.append(list);cards.append(card);
       }
       if(!cards.children.length&&(frameProjection?!['noProject','unknown'].some(kind=>frameRows(null,kind).total>0):!free()||!freeListRows(snapshot,'noProject',view.segment).length&&!freeListRows(snapshot,'unknown',view.segment).length)){const empty=node(doc,'div',{class:'empty'});empty.innerHTML=gridIcon;const inventory=frameProjection?.inventory,zero=inventory?.projects===0&&inventory?.refs===0,omitted=zero&&[inventory?.omittedProjects,inventory?.omittedRefs].some(n=>Number.isSafeInteger(n)&&n>0),noKnown=zero&&!omitted;empty.append(node(doc,'strong',{},noKnown?'从一次聊天开始':omitted?'当前没有可显示的已知记录':(free()?'这个区间还没有活跃项目':'这个区间还没有活跃主题')),node(doc,'p',{},noKnown?'使用原生聊天与项目，已知聊天会逐渐出现在这里。':omitted?'可查找已知聊天，或继续使用原生聊天与项目。':'可切换区间，或查找已有'+entryName()+'。'));if(!noKnown)empty.append(button(free()?'查找已知项目与聊天':'查找已知主题与窗口',()=>findKnown(),free()?'查找已知项目与聊天':'查找窗口','more'));cards.append(empty);}core.append(cards);if(frameProjection){if(frameProjection.groups.offset>0)core.append(button('返回前页项目',()=>requestFrame({offset:Math.max(0,frameProjection.groups.offset-frameProjection.groups.limit)}),'上一页项目','more'));if(frameProjection.groups.hasMore)core.append(button('显示更多项目',()=>requestFrame({offset:frameProjection.groups.offset+frameProjection.groups.limit}),'显示更多项目','more'));}if(free()){appendFreeList(core,'noProject',view.segment);appendFreeList(core,'unknown',view.segment);}
     }
     if(currentSlot){const ref=current().ref;if(ref&&!Array.from(page.querySelectorAll('[data-ref-id]')).some(n=>n.getAttribute('data-ref-id')===ref.id))appendCurrentContext(currentSlot);else currentSlot.remove();}
     if(framed&&searchQuery===null&&!view.worksetOpen)(page.querySelector('.workspace-core')??page).append(node(doc,'slot',{name:'native-candidates'}));
     shadow.append(page);
+    if(chromeUI&&frameProjection){
+      const active=current();
+      chromeUI.paint({
+        page,scope:frameProjection.scope,b:button,span:span(),segment:view.segment,dto:frameProjection,
+        current:active.ref?.displayTitle??active.selected?.name??null,
+        errors:[compactError,horizonError],changingTime:!!horizonPending,changingRows:!!compactPending,
+        live:()=>!stopped&&roots?.workspace?.scroller===page,composing:()=>composing,
+        actions:{search:()=>findKnown(),workset:()=>showWorkingSet(),snippets:()=>onSnippetsRequest?.(),
+          backup:()=>onBackupRequest?.(),recovery:()=>onRecoveryRequest?.(),
+          turn:by=>requestFrame({segment:view.segment+by,offset:0},view.segment+by===0,true),
+          read:()=>enterReading(),exit:()=>{stop();onExit();},horizon:requestHorizon,compact:requestCompactRows}
+      });
+    }
     // VIEW updates continue while native reading hides the workspace frame.
     // Retain each page's position until the owner's resize creates a scrollbox.
     // Search/workset targets remain transient and never replace durable main scroll.
@@ -931,6 +1380,18 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(snapshot?.scope===dto.scope&&dto.workingSet&&(!view.worksetOpen||searchQuery!==null||dto.workingSet.offset!==frameWorkingSetOffset))return;
     if(snapshot?.scope===dto.scope&&dto.search&&(searchQuery===null||dto.search.query!==searchQuery||dto.search.projectId!==searchTheme||dto.search.offset!==frameSearchOffset))return;
     if(snapshot?.scope===dto.scope&&(interacting()||updateTimer!==null)){pendingUpdate=[dto,null,null,null,'frame',currentEntry,requestContext,projectionRequest];return;}
+    // A foreground confirmation can arrive during a menu gesture. Refresh
+    // capabilities on the exact same owner page without replacing hit targets.
+    // Never skip a changed projection, expiry, return intent or pending edit.
+    if(refined&&surface.role==='workspace'&&!requestContext&&!currentEntry&&view?.mode==='workspace'&&
+       !pendingUpdate&&!pendingRender&&!frameWindowsSuspended&&!frameRowPaging&&!workingSetPending&&
+       !horizonPending&&!compactPending&&!dto.search&&!dto.workingSet&&searchQuery===null&&!view.worksetOpen&&
+       roots?.workspace?.scroller?.isConnected&&dto.scope===snapshot?.scope&&
+       JSON.stringify(dto)===JSON.stringify(frameProjection)&&refreshNavigationPlans()){
+      const root=roots.workspace.shadow;
+      try{onFrameRendered(dto,{cards:root.querySelectorAll('[data-theme-id]').length,rows:root.querySelectorAll('[data-ref-id]').length});}catch{}
+      return;
+    }
     // Refresh all search rows and the project label without detaching the
     // typing target. Scope, policy, presentation and route changes still use
     // the full path. Projection validation and stale-query checks run first.
@@ -944,7 +1405,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       // Result controls are replaced even though the typing target survives.
       // Reuse scoped restoration for paging/snippets without refocusing input.
       if(focused&&focused.key!=='search-input')restoreOwnedFocus(focused);
-      const state=workspacePages.get(searchPaint.page),key=JSON.stringify(['search',searchQuery,searchTheme,frameSearchOffset]);
+      const state=workspacePages.get(searchPaint.page),key=searchKey();
       if(state&&state.specialKey!==key){state.specialKey=key;specialScroll.delete(view);searchPaint.page.scrollTop=0;}
       try{onFrameRendered(dto,{cards:searchPaint.page.querySelectorAll('[data-theme-id]').length,rows:searchPaint.page.querySelectorAll('[data-ref-id]').length});}catch{}
       return;
@@ -955,6 +1416,9 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(selection&&query&&dto.scope===requestContext.scope&&JSON.stringify(dto.viewSession)===requestContext.session&&dto.segment===query.segment&&selection.groupId===(query.groupId??null)&&selection.list===query.list&&selection.offset===(query.rowOffset??0)&&Number.isSafeInteger(query.rowLimit)&&selection.limit<query.rowLimit)frameRowPaging={key,limit:selection.limit};
     const windowContextChanged=frameProjection&&(frameProjection.scope!==dto.scope||frameProjection.segment!==dto.segment||JSON.stringify(frameProjection.viewSession)!==JSON.stringify(dto.viewSession));
     const scopeChanged=snapshot?.scope!==dto.scope;if(snapshot&&scopeChanged)nativeManagement=new Map();const copy=structuredClone(dto);if(scopeChanged||navigationFeedback?.url!==adapter.currentURL())clearNavigationFeedback();resetInteraction(true);sidebarDirty=true;remember();
+    const rangeAnchor=!scopeChanged&&windowContextChanged&&horizonPending?.scope===copy.scope?horizonPending.anchor:null;
+    const layoutAnchor=rangeAnchor??(!scopeChanged&&!windowContextChanged&&frameProjection.compactRows!==copy.compactRows?workspaceAnchor():null);
+    if(scopeChanged||frameProjection?.localAssetAccess!==copy.localAssetAccess)forgetSearch();
     if(snapshot?.scope!==copy.scope){horizonPending=null;horizonError=null;detach();searchQuery=null;searchTheme=null;projectionRequest++;}
     if(copy.segment!==0||copy.search||copy.workingSet)clearTimePolicyNotice(false);
     if(scopeChanged){lastSelected=null;selectionPending=false;clearTimePolicyNotice(false);lastTimePolicyNotice=null;settingsOpen=withdrawnSettings?.scope===copy.scope&&withdrawnSettings.view===views.get(copy.scope)&&focusNow()<=withdrawnSettings.expires;settingsFocus=null;compactPending=null;compactError=null;workingSetPending=null;workingSetError=null;}withdrawnSettings=null;projectionRequest++;frameProjection=copy;if(copy.search)frameSearchWaiting=false;if(copy.workingSet)frameWorkingSetWaiting=false;
@@ -965,6 +1429,9 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     // Initialize its mode without replaying revision-zero show-workspace, which
     // would discard an owner-restored search or working-set query.
     if(!views.has(copy.scope))views.set(copy.scope,{...initialView(),mode:'workspace'});view=views.get(copy.scope);if(resumeLayout&&resumeLayout.segment===copy.segment){restoredScroll.set(view,{target:resumeLayout.scroll,applied:null});restoredSidebarScroll.set(view,{target:resumeLayout.sidebarScroll??0,applied:null});Object.assign(view,{...resumeLayout,oldOpen:new Set(resumeLayout.oldOpen),sidebarOpen:new Set(resumeLayout.sidebarOpen),capacities:new Map(resumeLayout.capacities)});restoreInventoryChoice(view,resumeLayout);sidebarChoices.set(view,new Map(resumeLayout.sidebarChoices??resumeLayout.sidebarOpen.map(id=>[id,true])));if(!Object.hasOwn(resumeLayout,'sidebarChoices'))sidebarLegacy.add(view);else sidebarLegacy.delete(view);}resumeLayout=null;view.segment=copy.segment;if(scopeChanged){view.worksetOpen=!!copy.workingSet;if(copy.workingSet)frameWorkingSetOffset=copy.workingSet.offset;if(copy.search){searchQuery=copy.search.query;searchTheme=copy.search.projectId;frameSearchOffset=copy.search.offset;}}
+    // A fresh owner-authorized search can arrive on a new mount (e.g. a
+    // native route change). Seed only that supplied scope, never the prior one.
+    if(scopeChanged&&copy.search&&searchQuery.trim())startSearchTrail();
     // Only a successfully committed explicit period change starts at the top.
     // Background refresh, four-grid return and saved-layout restore keep position.
     if(requestContext?.resetScroll&&copy.segment===query.segment&&copy.segment!==requestContext.segment){restoredScroll.delete(view);view.scroll=0;}
@@ -976,9 +1443,12 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     if(scopeChanged||windowContextChanged)frameWindowsSuspended=false;
     if(copy.search||copy.workingSet)frameWindowsSuspended=true;
     else if(requestContext&&requestContext.scope===copy.scope&&requestContext.session===JSON.stringify(copy.viewSession)&&query.segment===copy.segment&&!query.search&&!query.workingSet)frameWindowsSuspended=false;
+    // A previously visible chat may now be in the older part of the same
+    // card. Only reveal that exact row, never expand an unrelated project.
+    if(rangeAnchor?.refId&&rangeAnchor.projectId&&copy.groups.items.find(g=>g.id===rangeAnchor.projectId)?.lists.old.items.some(r=>r.id===rangeAnchor.refId))view.oldOpen.add('home:'+rangeAnchor.projectId);
     rememberWindowPages(copy);
     bindFrameGroups(copy);
-    layout();render();layout();
+    layout();render();layout();restoreWorkspaceAnchor(layoutAnchor);
     // Report the committed owned DOM, including a deferred interaction update.
     // No title, ID, URL or private text is included in the numeric receipt.
     const renderedRoot=surface.role==='workspace'?roots?.workspace?.shadow:roots?.sidebar?.shadow;
@@ -992,7 +1462,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     // Keep only this non-sensitive open intent for a fresh same-scope VIEW
     // within the existing read window; binding loss and stop always discard it.
     withdrawnSettings=reason==='source-revoked'&&frameProjection&&settingsOpen?{scope:frameProjection.scope,view,expires:focusNow()+6000}:null;
-    advanceNavigationIntent();clearTimePolicyNotice(false);lastTimePolicyNotice=null;settingsOpen=false;settingsFocus=null;compactPending=null;compactError=null;workingSetPending=null;workingSetError=null;horizonPending=null;horizonError=null;resetInteraction(true);remember();snapshot=null;index=null;frameProjection=null;frameRowPaging=null;frameWindowsSuspended=false;projectionRequest++;detach();status={state:'WAITING',reason};adapter.status(status);
+    advanceNavigationIntent();clearTimePolicyNotice(false);lastTimePolicyNotice=null;settingsOpen=false;settingsFocus=null;compactPending=null;compactError=null;workingSetPending=null;workingSetError=null;horizonPending=null;horizonError=null;resetInteraction(true);remember();forgetSearch();searchQuery=null;searchTheme=null;snapshot=null;index=null;frameProjection=null;frameRowPaging=null;frameWindowsSuspended=false;projectionRequest++;detach();status={state:'WAITING',reason};adapter.status(status);
   }
   function stop(){if(stopped)return;stopped=true;invalidate('controlled-exit');doc.removeEventListener('focusin',trackFocus);for(const[type,handler]of Object.entries(interactionHandlers))doc.removeEventListener(type,handler,true);win.removeEventListener?.('blur',windowBlur);win.removeEventListener?.('resize',windowResize);if(!framed)restoreFocus();status={state:'STOPPED'};adapter.status(status);}
   function focusSurface(){
@@ -1043,5 +1513,19 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const next=new Map();for(const item of items){if(typeof item?.projectId!=='string'||!Array.isArray(item.refIds)||item.refIds.length>200||item.refIds.some(id=>typeof id!=='string'))return false;next.set(item.projectId,new Set(item.refIds));}
     if(JSON.stringify([...nativeManagement].map(([id,refs])=>[id,[...refs]]))===JSON.stringify([...next].map(([id,refs])=>[id,[...refs]])))return true;
     nativeManagement=next;sidebarDirty=true;if(view&&snapshot)requestRender();return true;
-  },updateNativeSidebarScroll(scroll){if(!nativeSidebar||!view||stopped||!Number.isSafeInteger(scroll)||scroll<0||scroll>1e8)return false;view.sidebarViewport={owner:'native-nav',scroll};emitView();return true;},captureFrameScroll,attachNativeCandidates,focusSurface,setNativeNavigationPending,refreshNavigationPlans,needsNativeProject,workspaceEntered(){if(stopped||!framed||!frameProjection||!view)return false;advanceNavigationIntent(true,true);view.mode='workspace';layout();return true;},revealNativeProject,restoreFrameView(value){if(!framed||stopped)return false;resumeLayout=validateFrameResumeView(value);return true;},showTimePolicyNotice,clearTimePolicyNotice,present,updateFrameProjection,update,updatePreparedFree,layout,invalidate,stop,showWorkspace,enterReading,currentRef:()=>current().ref,status:()=>({...status}),view:()=>view,roots:()=>roots});
+  },updateNativeSidebarScroll(scroll){if(!nativeSidebar||!view||stopped||!Number.isSafeInteger(scroll)||scroll<0||scroll>1e8)return false;view.sidebarViewport={owner:'native-nav',scroll};emitView();return true;},captureFrameScroll,attachNativeCandidates,focusSurface,setNativeNavigationPending,refreshNavigationPlans,needsNativeProject,workspaceEntered(){
+    if(stopped||!framed||!frameProjection||!view)return false;
+    advanceNavigationIntent(true,true);
+    // The four-grid control returns to the overview. A visibility hint alone
+    // does not call this method and cannot close the current presentation.
+    const overview=surface.role==='workspace'&&(view.worksetOpen||searchQuery!==null);
+    if(overview)remember();
+    view.mode='workspace';
+    if(overview){
+      view.worksetOpen=false;searchQuery=null;searchTheme=null;
+      frameSearchWaiting=false;frameWorkingSetWaiting=false;
+      projectionRequest++;requestFrame();render();
+    }
+    layout();return true;
+  },revealNativeProject,restoreFrameView(value){if(!framed||stopped)return false;resumeLayout=validateFrameResumeView(value);return true;},showTimePolicyNotice,clearTimePolicyNotice,present,updateFrameProjection,update,updatePreparedFree,layout,invalidate,stop,showWorkspace,enterReading,currentRef:()=>current().ref,status:()=>({...status}),view:()=>view,roots:()=>roots});
 }

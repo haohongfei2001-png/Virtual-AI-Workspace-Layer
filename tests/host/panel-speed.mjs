@@ -1,5 +1,5 @@
 // Packaged Browser Local on the isolated project fixture only. No real input
-// collection. Both runs keep the same physical targets and the original iframe.
+// collection. All runs keep the same physical targets and the original iframe.
 import assert from 'node:assert/strict';
 import {setTimeout as pause} from 'node:timers/promises';
 
@@ -31,7 +31,7 @@ export async function replayClicks({page,points,report,preserved,original}){
  const rows=report.cadence=[];
  // Deliberately fixed times. No await-visible, selector retries or recalibration
  // from a slow run. The previous series stays in the report, unfiltered.
- for(const period of [300,150]){
+ for(const period of [300,150,60]){
   const row={period,planned:40,sent:[],samples:[]};rows.push(row);
   await page.evaluate(()=>{turnSamples.length=0;window.gestureIndex=0;});
   const base=performance.now();
@@ -46,6 +46,9 @@ export async function replayClicks({page,points,report,preserved,original}){
   row.samples=delivery.samples;row.received=delivery.count;
   assert.equal(row.received,row.planned);
   row.result=checkCadence(row.samples,period);
+  // Fivefold is an overload probe. Wrong, late or dropped input is still
+  // a correctness failure. Keep all timings separate from the sustained gate.
+  if(period===60)row.result.overload=true;
   await preserved();
   assert(await original.evaluate(n=>n.isConnected&&n===document.querySelector('#fixture-shell iframe')));
  }
@@ -57,7 +60,7 @@ export async function replayClicks({page,points,report,preserved,original}){
 export async function testPanelInput({page,workspace,back,original,preserved,report}){
  const frame=workspace.frameLocator('iframe');
  const click=name=>frame.getByRole('button',{name,exact:true}).click();
- await click('工作空间设置');await click('查找已知项目与聊天');
+ await click('工作空间菜单');await click('查找工作空间');
  const field=frame.getByRole('searchbox',{name:'已知聊天查找输入',exact:true});
  await field.click();
  const input=await field.elementHandle();

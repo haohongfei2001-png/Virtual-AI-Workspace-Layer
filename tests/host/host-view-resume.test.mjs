@@ -300,3 +300,11 @@ test('fresh document restores sidebar current projects independently of workspac
  const after=await ready(h,'sidebar',side.resume.query);assert.deepEqual(after.page.groups.items.map(g=>g.id),before.page.groups.items.map(g=>g.id));
  const main=await resume(h);assert.equal(main.resume.query.segment,3);assert.equal(main.resume.view.scroll,432);assert.deepEqual(main.resume.view.sidebarChoices,[['p1',true]]);
 });
+
+test('horizon may anchor a visible project header only under the current owner and never alongside a ref',async t=>{
+ const h=await boot(t),first=await ready(h),expectedRevision=first.page.workspaceRevision;
+ const anchorProjectId=first.page.groups.items[0].id;
+ assert.equal((await h.horizon('workspace',{expectedRevision,anchorProjectId:'unseen'})).reason,'horizon-anchor-unavailable');
+ assert.equal((await h.horizon('workspace',{expectedRevision,anchorProjectId,anchorRefId:'c1'})).reason,'invalid-ui-horizon');
+ const result=await h.horizon('workspace',{expectedRevision,anchorProjectId});assert.equal(result.ok,true);assert.equal(result.segment,0);
+});

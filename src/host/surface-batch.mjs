@@ -1,3 +1,4 @@
+import {validProjectAppearance} from './project-appearance.mjs';
 import {exactHostRecord} from './contract.mjs';
 import {normalizedScope,tokenOK} from '../b1/identity.mjs';
 const safeId=v=>tokenOK(v)&&!['__proto__','prototype','constructor'].includes(v);
@@ -17,10 +18,26 @@ export function surfaceBatch(proposal,{scope,binding,profile,urlPolicy,sourceRev
   assert(exactHostRecord(v,['profileId','profileVersion','sourceKind','regionEpoch','fieldPaths','receiptId'])&&v.profileId===profile.id&&v.profileVersion===profile.revision&&v.sourceKind==='native-dom'&&v.receiptId===null&&Number.isSafeInteger(v.regionEpoch)&&v.regionEpoch>=0&&Array.isArray(v.fieldPaths)&&v.fieldPaths.length>0&&v.fieldPaths.length<=8&&v.fieldPaths.every(p=>typeof p==='string'&&p.length<=80),'invalid-host-locator');
  };
  const handle=(v,kind)=>assert(exactHostRecord(v,['id','documentToken','routeEpoch','regionEpoch','controlKind'])&&safeId(v.id)&&v.documentToken===binding.documentToken&&v.routeEpoch===binding.routeEpoch&&Number.isSafeInteger(v.regionEpoch)&&v.regionEpoch>=0&&v.controlKind===kind,'invalid-host-handle');
+ const appearanceKeys=(row,allowed)=>{
+  if(!Object.hasOwn(row??{},'projectAppearance'))return [];
+  assert(allowed&&normalized.kind==='browser-local'&&profile.visibleNavigationOnly===true&&profile.nativePaneFlow==='pane-v1'&&
+   validProjectAppearance(row.projectAppearance),'invalid-project-appearance');
+  return ['projectAppearance'];
+ };
  const projects=new Map(),visibleProjectLinks=new Map(),refs=new Map(),membership=new Map();
  for(const candidate of payload.candidates){
-  assert(exactHostRecord(candidate,['renderKey','entity','nativeTitle','titleState','target','evidence'])&&['project','conversation'].includes(candidate.entity),'invalid-host-candidate');
+  assert(exactHostRecord(candidate,['renderKey','entity','nativeTitle','titleState','target','evidence',
+   ...appearanceKeys(candidate,candidate?.entity==='project'&&candidate.titleState==='exact'&&candidate.target?.kind==='resolved')])&&['project','conversation'].includes(candidate.entity),'invalid-host-candidate');
   evidence(candidate.evidence);
+  if(Object.hasOwn(candidate,'projectAppearance')){
+   const source=JSON.stringify(candidate.evidence.fieldPaths);
+   assert(candidate.target.liveHandle
+    ?source===JSON.stringify(['projects','textContent','href'])
+    :profile.memberAssociation==='route-linked-project-panel-v1'&&(
+     source===JSON.stringify(['current-project-route','current-project-title','members','route-linked-member'])||
+     source===JSON.stringify(['current-project-route','native-sidebar-project','route-linked-member'])),
+   'invalid-project-appearance-source');
+  }
   assert(['exact','unavailable','over-limit'].includes(candidate.titleState)&&(candidate.titleState==='exact'?typeof candidate.nativeTitle==='string'&&candidate.nativeTitle.trim().length>0&&candidate.nativeTitle.length<=200:candidate.nativeTitle===null),'invalid-host-title');
   const target=candidate.target;
   if(target?.kind==='live-control'){
@@ -40,7 +57,7 @@ export function surfaceBatch(proposal,{scope,binding,profile,urlPolicy,sourceRev
  const projectIds=new Set([...knownProjects,...projects.keys()]);
  for(const claim of payload.membershipClaims){
   const unknown=claim?.asserted==='UNKNOWN',expanded=claim?.asserted==='PROJECT'&&Object.hasOwn(claim,'projectLabel');
-  assert(exactHostRecord(claim,['conversationId','asserted','projectId',unknown?'reason':'upstreamRevision','evidence',...(expanded?['projectLabel']:[])])&&safeId(claim.conversationId)&&['PROJECT','NONE','UNKNOWN'].includes(claim.asserted),'invalid-host-membership');evidence(claim.evidence);
+  assert(exactHostRecord(claim,['conversationId','asserted','projectId',unknown?'reason':'upstreamRevision','evidence',...(expanded?['projectLabel']:[]),...appearanceKeys(claim,expanded)])&&safeId(claim.conversationId)&&['PROJECT','NONE','UNKNOWN'].includes(claim.asserted),'invalid-host-membership');evidence(claim.evidence);
   assert(unknown?typeof claim.reason==='string'&&/^[a-z0-9-]{1,80}$/.test(claim.reason):claim.upstreamRevision===null,'invalid-host-membership');
   if(expanded){
    const ref=refs.get(claim.conversationId),target=ref&&urlPolicy.parse(ref.nativeUrl);

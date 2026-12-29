@@ -32,7 +32,8 @@ export function createHostSnippetService({ui,workspaceRepository,resolveView,sel
     if(!Array.isArray(old)||old.length>100||new Set(old.map(row=>row.id)).size!==old.length)throw Error('invalid-snippets');
     for(const row of old){if(!exactHostRecord(row,['id',...fields])||!token(row.id))throw Error('invalid-snippets');const {id,...data}=row;anchor(data);}
     if(list){
-     const items=old.slice(m.offset,m.offset+m.limit).map(row=>{const target=view.index?.byId(row.refId);if(target&&(target.id!==row.refId||target.scope!==context.scope.key))throw Error('cross-scope-ref');return {id:row.id,refId:row.refId,preview:row.text.slice(0,160),title:target?.nativeTitle??null,nativeUrl:target?.nativeUrl??null};});
+     const items=old.slice(m.offset,m.offset+m.limit).map(row=>{const target=view.index?.byId(row.refId);if(target&&(target.id!==row.refId||target.scope!==context.scope.key))throw Error('cross-scope-ref');const source=target?.available===false?null:target;
+      return {id:row.id,refId:row.refId,preview:row.text.slice(0,160),title:source?.nativeTitle??null,nativeUrl:source?.nativeUrl??null};});
      check();return {ok:true,workspaceRevision:view.workspaceRevision,snippets:{total:old.length,offset:m.offset,limit:m.limit,items},...(selectionBridge===null?{nativeSelectionAvailable:false}:{})};
     }
     if(m.action==='locate'){

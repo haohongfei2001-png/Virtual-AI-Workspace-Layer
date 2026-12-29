@@ -11,6 +11,9 @@ const panelStyle=`
 [data-vaiwl-snippets] [data-snippet-row]{border:1px solid var(--line,#e5e5e5);border-radius:13px;padding:12px;margin:12px 0;min-width:0}
 [data-vaiwl-snippets] button,[data-vaiwl-snippets] a{box-sizing:border-box;display:inline-block;font:inherit;color:inherit;background:var(--bubble,#f4f4f4);border:1px solid var(--line,#e5e5e5);border-radius:8px;padding:6px 10px;min-height:34px;margin:2px 6px 2px 0;text-decoration:none;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
 [data-vaiwl-snippets] button:hover,[data-vaiwl-snippets] a:hover{background:var(--hover,#eee)}
+[data-vaiwl-snippets] a[data-snippet-source]{display:block;margin:0 0 8px;padding:6px 8px;border:0;background:transparent}
+[data-vaiwl-snippets] a[data-snippet-source]:hover{background:var(--hover,#eee)}
+[data-vaiwl-snippets] a[data-snippet-source] span{font-size:.92em;text-decoration:underline;text-underline-offset:3px}
 [data-vaiwl-snippets] button:focus-visible,[data-vaiwl-snippets] a:focus-visible{outline:2px solid var(--focus,#3877ba);outline-offset:2px}
 [data-vaiwl-snippets] button:disabled,[data-vaiwl-snippets] button[aria-disabled="true"]{opacity:.4;cursor:default}
 @media(max-width:360px){[data-vaiwl-snippets]{padding:10px}[data-vaiwl-snippets] [data-snippet-row]{padding:10px}}
@@ -26,9 +29,25 @@ export function createFreeFrameSnippets({document:doc,container,request,currentR
  const current=()=>{const r=typeof currentRef==='function'?currentRef():currentRef;return r&&tokenOK(r.id)&&target(r.id,r.nativeUrl)?r:null;};
  function close(){if(!panel)return;const restoreFocus=localPanelOwnsFocus(panel);actionFailure='';generation++;panel.remove();panel=null;page=null;revision=null;nativeSelectionAvailable=false;busy=false;try{onClose({restoreFocus});}catch{}}
  function button(label,fn,disabled=false,key=label,pending=false){const n=el('button',label,{type:'button','data-panel-action':key}),run=generation;n.disabled=disabled;if(pending)n.setAttribute('aria-disabled','true');n.addEventListener('click',()=>{if(live(run)&&!n.disabled&&!pending)fn();});return n;}
+ function snippetRow(item){
+  const row=el('section','',{'aria-label':'已保存片段','data-snippet-row':''});
+  const title=el('h3',item.title??'原聊天'),preview=el('p',item.preview),href=target(item.refId,item.nativeUrl);
+  // Opening a verified source is independent of permission to inspect a
+  // native selection. A single tab stop covers both title and saved excerpt.
+  if(href){
+   const run=generation,source=el('a','',{href,target:'_blank',rel:'noopener noreferrer','data-snippet-source':'','data-panel-action':'open:'+item.id});
+   source.append(title,preview,el('span','打开原聊天（新标签页）'));
+   const check=event=>{if(!live(run)||source.isConnected===false||dirty)event.preventDefault();};
+   source.addEventListener('click',check);source.addEventListener('auxclick',check);
+   row.append(source);
+  }else row.append(title,preview,el('p','原聊天暂不可用。可用片段文字在 ChatGPT 中查找。'));
+  if(current()?.id===item.refId)row.append(button('定位片段',()=>void action('locate',item.id),busy||!nativeSelectionAvailable||!href,'locate:'+item.id));
+  row.append(button('删除片段',()=>void action('remove',item.id),busy,'remove:'+item.id));
+  return row;
+ }
  function render(){if(!panel||stopped)return;const focused=localPanelOwnsFocus(panel),focusKey=localPanelActiveElement(panel)?.getAttribute?.('data-panel-action');panel.replaceChildren(el('style',panelStyle));panel.setAttribute('aria-busy',String(busy));const heading=el('h2','已保存片段',{tabindex:'-1'});panel.append(heading,el('p',page&&!nativeSelectionAvailable?'可查看与管理已保存片段。当前页面暂不支持新建或定位片段。':'仅保存你明确选择的片段，不会自动收集聊天正文。'),button('保存当前选区',()=>void action('save',current()?.id),busy||revision===null||!current()||!nativeSelectionAvailable),el('p',status,{role:error?'alert':'status','aria-live':'polite'}));
   if(actionFailure&&status!==actionFailure)panel.append(el('p',actionFailure,{role:'alert','aria-live':'polite'}));
-  if(page){for(const item of page.items){const row=el('section','',{'aria-label':'已保存片段','data-snippet-row':''});row.append(el('h3',item.title??'原聊天'),el('p',item.preview));const href=target(item.refId,item.nativeUrl);if(current()?.id===item.refId)row.append(button('定位片段',()=>void action('locate',item.id),busy||!nativeSelectionAvailable,'locate:'+item.id));else if(href)row.append(el('a','打开原聊天',{href,target:'_blank',rel:'noopener noreferrer','data-panel-action':'open:'+item.id}));row.append(button('删除片段',()=>void action('remove',item.id),busy,'remove:'+item.id));panel.append(row);}panel.append(el('p',`共 ${page.total} 个片段`),button('上一页',()=>void read(Math.max(0,offset-12)),offset===0,'上一页',busy),button('下一页',()=>void read(offset+12),offset+page.items.length>=page.total,'下一页',busy));}
+  if(page){for(const item of page.items)panel.append(snippetRow(item));panel.append(el('p',`共 ${page.total} 个片段`),button('上一页',()=>void read(Math.max(0,offset-12)),offset===0,'上一页',busy),button('下一页',()=>void read(offset+12),offset+page.items.length>=page.total,'下一页',busy));}
   if(error)panel.append(button('重新加载',()=>void read(offset),busy));panel.append(button('返回工作空间',close));if(focused){const target=[...panel.querySelectorAll('[data-panel-action]')].find(n=>n.getAttribute('data-panel-action')===focusKey&&!n.disabled);focusLocalPanel(panel,target??heading);}
  }
  function validate(reply,wanted){const keys=['ok','workspaceRevision','snippets'];if(reply&&Object.hasOwn(reply,'nativeSelectionAvailable')){if(reply.nativeSelectionAvailable!==false)throw Error();keys.push('nativeSelectionAvailable');}if(!exactHostRecord(reply,keys)||reply.ok!==true||!Number.isSafeInteger(reply.workspaceRevision)||reply.workspaceRevision<0)throw Error();const p=reply.snippets;if(!exactHostRecord(p,['total','offset','limit','items'])||!Number.isSafeInteger(p.total)||p.total<0||p.total>100||p.offset!==wanted||p.limit!==12||!Array.isArray(p.items)||p.items.length>12||p.items.length!==Math.min(12,Math.max(0,p.total-wanted)))throw Error();const ids=new Set();for(const r of p.items){if(!exactHostRecord(r,['id','refId','preview','title','nativeUrl'])||!tokenOK(r.id)||!tokenOK(r.refId)||ids.has(r.id)||typeof r.preview!=='string'||r.preview.length>160||r.title!==null&&(typeof r.title!=='string'||r.title.length>512)||r.nativeUrl!==null&&(typeof r.nativeUrl!=='string'||!target(r.refId,r.nativeUrl)))throw Error();ids.add(r.id);}return p;}

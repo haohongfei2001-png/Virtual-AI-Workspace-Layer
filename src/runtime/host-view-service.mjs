@@ -1,3 +1,4 @@
+import {validWorkingSetEdit} from '../host/working-set-edit.mjs';
 import {tokenOK} from '../b1/identity.mjs';
 import {isCurrentNavigationPlan,isResolvedControlNavigationPlan} from '../host/current-navigation-plan.mjs';
 import {locateFreeProject} from './free-project-location.mjs';
@@ -14,7 +15,7 @@ import {projectFreeFrame,freeFrameRowDTO} from './free-frame-projection.mjs';
 import {withRequestDeadline} from '../data/request-deadline.mjs';
 /** One privileged replica per mount, shared by its two granted UI documents.
  * Preparation is polled in bounded RPCs; a pending read is never an empty view. */
-export function createHostViewService({ui,readService,navigationURLPolicy=null,workspaceRepository=null,prepareNavigation=null,readNativeManagement=null,openLocalData=null,registerCurrentNavigation=null,nativeCandidatesEnabled=false,nativeSelectionAvailable=true,presentSurface=null,nativeWritePending=()=>false,clock=()=>new Date().toISOString(),maxViews=32,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout}={}){
+export function createHostViewService({ui,readService,decorateProjects=null,navigationURLPolicy=null,workspaceRepository=null,prepareNavigation=null,readNativeManagement=null,openLocalData=null,registerCurrentNavigation=null,nativeCandidatesEnabled=false,nativeSelectionAvailable=true,presentSurface=null,nativeWritePending=()=>false,clock=()=>new Date().toISOString(),maxViews=32,elapsedNow=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout}={}){
  if(typeof nativeSelectionAvailable!=='boolean'||typeof nativeWritePending!=='function'||typeof ui?.withScope!=='function'||!readService||!Number.isInteger(maxViews)||maxViews<1||maxViews>128)throw Error('invalid-host-view-service');
  const views=new Map(),resumes=new Map(),readWindows=new Map();let stopped=false,refreshes=0,reads=0,scopeWork=0,deliverySequence=0,presentationSequence=0;const layoutWrites=new Map();
  // A cancelled owner refresh can settle before its underlying read does.
@@ -220,6 +221,7 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
    const mismatchedContainer=context.scope.kind==='browser-local'&&route.kind==='conversation'&&route.containerHint&&route.containerHint!==ref?.projectId;
    const currentProjectId=ref?.membership==='PROJECT'&&!mismatchedContainer?ref.projectId:routeProjects.length===1?routeProjects[0].id:null;
    const page=projectFreeFrame(current,{...frameQuery,...(location?{offset:location.offset}:{}),role:context.role},{currentProjectId});check();
+   if(decorateProjects&&context.scope.kind==='browser-local')decorateProjects(context,page.currentProject?[page.currentProject,...page.groups.items]:page.groups.items);
    if(search!==undefined)page.search=projectFreeSearch(current,search);
    if(workingSet!==undefined)page.workingSet=projectFreeWorkingSet(current,workingSet);
    page.presentation=structuredClone(entry.presentation);
@@ -230,6 +232,17 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
 
    page.current={nativeUrl,refId:ref?.id??null,projectId:currentProjectId};
    page.currentRef=ref?freeFrameRowDTO(ref):null;
+   if(context.scope.kind==='browser-local'&&context.role==='workspace'){
+    const saved=new Set(current.snapshot.preferences?.workingSet?.value?.refs??[]);
+    const mark=row=>{if(row&&row.kind!=='project'&&saved.has(row.id))row.inWorkingSet=true;};
+    if(saved.size){
+     for(const group of [...page.groups.items,...(page.currentProject?[page.currentProject]:[])]){
+      for(const list of Object.values(group.lists))list.items.forEach(mark);
+     }
+     for(const list of Object.values(page.entries))list.items.forEach(mark);
+     page.selection?.items.forEach(mark);page.search?.items.forEach(mark);mark(page.currentRef);
+    }
+   }
    const navigation=[];
    const result={ok:true,state:'ready',page,navigation,...(locating?{location:{projectId:message.locateProjectId,found:location!==null}}:{}),...(nativeCandidatesEnabled?{nativeCandidates:true}:{})};
    if(new TextEncoder().encode(JSON.stringify(result)).length>65536)throw Error('free-frame-page-too-large');
@@ -415,7 +428,9 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
  }
  async function setHorizon(input,sender){
   let message;try{message=structuredClone(input);sender=structuredClone(sender);}catch{return {ok:false,reason:'invalid-ui-horizon'};}
-  if(!exactHostRecord(message,['v','type','grantId','mountId','operationId','expectedRevision','H','segment','anchorRefId'])||message.v!==1||message.type!=='HOST_UI_SET_HORIZON'||typeof message.operationId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(message.operationId)||!Number.isSafeInteger(message.expectedRevision)||message.expectedRevision<0||(message.H!=='auto'&&!FREE_HORIZONS.includes(message.H))||!Number.isSafeInteger(message.segment)||message.segment<0||message.segment>1000000||!(message.anchorRefId===null||typeof message.anchorRefId==='string'&&message.anchorRefId.length>0&&message.anchorRefId.length<=128))return {ok:false,reason:'invalid-ui-horizon'};
+  const byProject=Object.hasOwn(message??{},'anchorProjectId');
+  if(byProject&&(message.anchorRefId!==null||!tokenOK(message.anchorProjectId)||['__proto__','prototype','constructor'].includes(message.anchorProjectId)))return {ok:false,reason:'invalid-ui-horizon'};
+  if(!exactHostRecord(message,['v','type','grantId','mountId','operationId','expectedRevision','H','segment','anchorRefId',...(byProject?['anchorProjectId']:[])])||message.v!==1||message.type!=='HOST_UI_SET_HORIZON'||typeof message.operationId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(message.operationId)||!Number.isSafeInteger(message.expectedRevision)||message.expectedRevision<0||(message.H!=='auto'&&!FREE_HORIZONS.includes(message.H))||!Number.isSafeInteger(message.segment)||message.segment<0||message.segment>1000000||!(message.anchorRefId===null||typeof message.anchorRefId==='string'&&message.anchorRefId.length>0&&message.anchorRefId.length<=128))return {ok:false,reason:'invalid-ui-horizon'};
   let active=true;const started=elapsedNow(),abort=new AbortController();
   try{return await withRequestDeadline(()=>withScope({sender,grantId:message.grantId,mountId:message.mountId},async context=>{
    const entry=views.get(message.mountId),current=entry?.owner.current();
@@ -428,7 +443,13 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
    try{
     const old=current.snapshot.viewSession,anchor=message.anchorRefId===null?null:current.index.byId(message.anchorRefId);
     if(message.anchorRefId!==null&&!anchor)throw Error('horizon-anchor-unavailable');
-    const candidateDay=anchor?(anchor.activityDecision??anchor.activity)?.candidateDay??null:old.T-old.H*message.segment;
+    // A card is filed by its project's activity, even when a visible member
+    // belongs to its older rows. Use only the owner's prepared membership.
+    const projectId=byProject?message.anchorProjectId:anchor?.membership==='PROJECT'?anchor.projectId:null;
+    const group=projectId?current.snapshot.groups.find(g=>g.id===projectId&&(byProject||g.members.includes(anchor.id))):null;
+    if(byProject&&!group)throw Error('horizon-anchor-unavailable');
+    const item=group??anchor;
+    const candidateDay=item?(item.activityDecision??item.activity)?.candidateDay??null:old.T-old.H*message.segment;
     const day=localDay(clock(),old.Z),prior=current.snapshot.preferences?.freeTimePolicy?.value??{...initialFreeTimePolicy({day}),H:old.H,revision:old.policyRevision};
     const policy=message.H==='auto'?enableFreeAutoTimePolicy({...prior,H:old.H},day):setFreeHorizon(prior,message.H,day);
     const valid=()=>active&&elapsedNow()-started<6000&&context.isCurrent()&&views.get(message.mountId)===entry;
@@ -467,7 +488,8 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
  }
  async function setWorkingSet(input,sender){
   let message;try{message=structuredClone(input);sender=structuredClone(sender);}catch{return {ok:false,reason:'invalid-ui-working-set'};}
-  if(!exactHostRecord(message,['v','type','grantId','mountId','operationId','expectedRevision','action','refId'])||message.v!==1||message.type!=='HOST_UI_WORKING_SET'||typeof message.operationId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(message.operationId)||!Number.isSafeInteger(message.expectedRevision)||message.expectedRevision<0||!['add','remove','move-up'].includes(message.action)||typeof message.refId!=='string'||message.refId.length<1||message.refId.length>128||['__proto__','constructor','prototype'].includes(message.refId))return {ok:false,reason:'invalid-ui-working-set'};
+  const field=message?.action==='batch'?'changes':'refId';
+  if(!exactHostRecord(message,['v','type','grantId','mountId','operationId','expectedRevision','action',field])||message.v!==1||message.type!=='HOST_UI_WORKING_SET'||typeof message.operationId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(message.operationId)||!Number.isSafeInteger(message.expectedRevision)||message.expectedRevision<0||!validWorkingSetEdit({action:message.action,[field]:message[field]}))return {ok:false,reason:'invalid-ui-working-set'};
   let active=true;const started=elapsedNow(),abort=new AbortController();
   try{return await withRequestDeadline(()=>withScope({sender,grantId:message.grantId,mountId:message.mountId},async context=>{
    const entry=views.get(message.mountId),current=entry?.owner.current();
@@ -480,15 +502,37 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
    try{
     // Update the complete owner snapshot, never a frame's bounded visible page.
     const saved=current.snapshot.preferences?.workingSet?.value??{refs:[],current:null},refs=[...saved.refs];let selected=saved.current;
-    const index=refs.indexOf(message.refId);
-    if(message.action==='add'){
-     const ref=current.index.byId(message.refId);
+    const index=refs.indexOf(message.refId),personal=context.scope.kind==='browser-local';
+    if(!personal&&['move-top','undo','batch'].includes(message.action))throw Error('invalid-ui-working-set');
+    const requireRef=id=>{
+     const ref=current.index.byId(id);
      if(!ref||ref.scope!==current.snapshot.scope||ref.available===false)throw Error('working-set-ref-unavailable');
+     return ref;
+    };
+    if(message.action==='batch'){
+     let project=null;
+     for(const {id,add} of message.changes){
+      const ref=requireRef(id);
+      if(!ref.projectId||ref.membership!=='PROJECT'||project!==null&&project!==ref.projectId)throw Error('working-set-project-changed');
+      project=ref.projectId;
+      const i=refs.indexOf(id);
+      if(add&&i<0)refs.push(id);
+      if(!add&&i>=0)refs.splice(i,1);
+     }
+     if(!refs.includes(selected))selected=refs[0]??null;
+    }else if(message.action==='undo'){
+     const undo=entry.worksetUndo;
+     if(!undo||undo.revision!==message.expectedRevision||undo.id!==message.refId||undo.expires<elapsedNow())throw Error('working-set-undo-expired');
+     refs.splice(0,refs.length,...undo.refs);selected=undo.current;
+    }else if(message.action==='add'){
+     requireRef(message.refId);
      if(index<0)refs.push(message.refId);selected=message.refId;
     }else{
      if(index<0)throw Error('working-set-ref-not-saved');
      if(message.action==='remove'){refs.splice(index,1);if(selected===message.refId)selected=refs[0]??null;}
-     else {if(index===0)throw Error('working-set-cannot-move');[refs[index-1],refs[index]]=[refs[index],refs[index-1]];}
+     else if(index===0)throw Error('working-set-cannot-move');
+     else if(message.action==='move-top'){refs.splice(index,1);refs.unshift(message.refId);}
+     else [refs[index-1],refs[index]]=[refs[index],refs[index-1]];
     }
     if(refs.length>1000)throw Error('working-set-capacity');
     const valid=()=>active&&elapsedNow()-started<6000&&context.isCurrent()&&views.get(message.mountId)===entry;
@@ -496,6 +540,8 @@ export function createHostViewService({ui,readService,navigationURLPolicy=null,w
     const result=await workspaceRepository.command(context.scope,{operationId:message.operationId,expectedRevision:message.expectedRevision,command:{type:'SET_PREFERENCE',id:'workingSet',value:{refs,current:selected}}},{actor:'human',guard:valid,signal:abort.signal});
     if(!result?.ok)throw Error(result?.reason??'working-set-write-unavailable');
     if(!valid())throw Error('ui-working-set-expired');
+    entry.worksetUndo=personal&&(message.action==='remove'||message.action==='add'&&index<0)?
+     {revision:result.revision,id:message.refId,refs:[...saved.refs],current:saved.current,expires:elapsedNow()+15000}:null;
     begin(entry);try{ui.notifyScope?.(context.scope.key);}catch{}
     return {ok:true,workspaceRevision:result.revision,workingSet:{total:refs.length,currentRefId:selected}};
    }finally{entry.workingSetPending=false;}

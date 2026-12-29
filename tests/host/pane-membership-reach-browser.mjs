@@ -36,6 +36,11 @@ try{
   const urlPolicy=createURLPolicy({origin:location.origin,nativeProjectGrammar:'pane-v1'});
   const [a,b]=document.querySelectorAll('a');
   const nav=document.querySelector('nav');
+  if(test==='appearance'){
+   const [one,two]=nav.querySelectorAll('button[data-sidebar-row-label]');
+   one.insertAdjacentHTML('afterbegin','<svg width="18" height="18" data-icon="atom" style="color:rgb(55,121,199)"></svg>');
+   two.insertAdjacentHTML('afterbegin','<svg width="18" height="18" data-icon="raw-svg-name"><path d="M0 0"/></svg>');
+  }
   if(['conflicting','project-conflict','project-reverse','project-across-pages','hidden-conflict'].includes(test)){
    b.href='/g/'+Q+'/c/'+C;
    b.closest('[data-sidebar-archive-chatgpt-id]').setAttribute('data-sidebar-archive-chatgpt-id',C);
@@ -45,6 +50,15 @@ try{
   if(test==='project-across-pages')for(let i=0;i<260;i++)nav.lastElementChild.before(document.createElement('span'));
   if(test==='hidden-conflict')b.hidden=true;
   if(test==='ordinary-first'||test==='title-conflict')nav.insertAdjacentHTML('afterbegin','<a href="/c/'+C+'">'+(test==='title-conflict'?'Different':'Chat')+'</a>');
+  if(test==='title-across-pages'||test==='ordinary-across-pages'){
+   for(let i=0;i<260;i++)nav.append(document.createElement('span'));
+   nav.insertAdjacentHTML('beforeend','<a href="/c/'+C+'">'+(test==='title-across-pages'?'Different':'Chat')+'</a>');
+  }
+  if(test.startsWith('link-')){
+   nav.insertAdjacentHTML('afterbegin','<a href="/g/'+P+'-physics/project">Physics</a>');
+   if(test==='link-across-pages')for(let i=0;i<260;i++)nav.append(document.createElement('span'));
+   nav.insertAdjacentHTML('beforeend','<a href="/g/'+P+'-'+(test==='link-slug'?'before':'physics')+'/project"'+(test==='link-hidden'?' hidden':'')+'>'+(test==='link-slug'?'Physics':'Different')+'</a>');
+  }
   if(test==='ordinary-last')nav.insertAdjacentHTML('beforeend','<a href="/c/'+C+'">Chat</a>');
   if(test==='first'||test==='first-drift')nav.insertAdjacentHTML('afterbegin','<a href="/g/'+P+'-physics/project">'+(test==='first'?'Physics':'Different')+'</a>');
   if(test==='bad-archive')a.closest('[data-sidebar-archive-chatgpt-id]').setAttribute('data-sidebar-archive-chatgpt-id',B);
@@ -60,12 +74,13 @@ try{
    const batch=surfaceBatch({...binding,protocol:'vaiwl-host-observation/1',localSeq:1,profileId:profile.id,profileVersion:profile.revision,bodyProofId:null,kind:'surface-delta',payload},
    {scope:{kind:'browser-local',storage:'session',spaceId:'test'},binding,profile,urlPolicy,sourceRevision:1,observedAt:1,validUntil:2,
     knownProjects:test.startsWith('first')||test==='new-space'?[]:[P,Q],admitExpandedMember:c=>c.projectLabel==='Physics'&&test!=='expired'});
+   if(test==='appearance')all.styles=payload.membershipClaims.map(c=>c.projectAppearance??null);
    all.members.push(...batch.membership.map(m=>[m.id,m.projectId]));
    all.projects+=batch.projects.length;
    all.refs.push(...batch.refs.map(r=>[r.id,new URL(r.nativeUrl).pathname]));
   }while(cursor);
   all.candidates=d.scanCandidatePage().payload.candidates.length;d.stop();
-  if(!['ordinary-first','ordinary-last','title-conflict','project-conflict','project-reverse','project-across-pages'].includes(test))delete all.refs;
+  if(!['ordinary-first','ordinary-last','title-conflict','title-across-pages','ordinary-across-pages','project-conflict','project-reverse','project-across-pages'].includes(test))delete all.refs;
   return all;
  },{P,Q,C,B,test});
  const expected=members=>({members,projects:0,candidates:0});
@@ -79,11 +94,17 @@ try{
  for(const test of ['new-space','expired','conflicting','plain','collapsed']){
   await page.reload();assert.deepEqual(await scan(test),expected(['plain','collapsed'].includes(test)?[[B,Q]]:[]),test);
  }
- let checks=9;
+ await page.goto(origin);
+ assert.deepEqual(await scan('appearance'),{...expected([[C,P],[B,Q]]),styles:[{icon:'atom',color:'#3779c7'},null]});
+ let checks=10;
  for(const [name,want] of Object.entries({
   'ordinary-first':{...expected([[C,P],[B,Q]]),refs:[[C,'/g/'+P+'/c/'+C],[B,'/g/'+Q+'/c/'+B]]},
   'ordinary-last':{...expected([[C,P],[B,Q]]),refs:[[C,'/g/'+P+'/c/'+C],[B,'/g/'+Q+'/c/'+B]]},
   'title-conflict':{...expected([[B,Q]]),refs:[[B,'/g/'+Q+'/c/'+B]]},
+  'title-across-pages':{...expected([[B,Q]]),refs:[[B,'/g/'+Q+'/c/'+B]]},
+  'ordinary-across-pages':{...expected([[C,P],[B,Q]]),refs:[[C,'/g/'+P+'/c/'+C],[B,'/g/'+Q+'/c/'+B]]},
+  'link-title':expected([[B,Q]]),'link-slug':expected([[B,Q]]),'link-across-pages':expected([[B,Q]]),
+  'link-hidden':{...expected([[C,P],[B,Q]]),projects:1},
   'project-conflict':{...expected([]),refs:[]},'project-reverse':{...expected([]),refs:[]},
   'project-across-pages':{...expected([]),refs:[]},'hidden-conflict':expected([[C,P]]),
   first:{...expected([[C,P]]),projects:1},'first-drift':{...expected([]),projects:1},

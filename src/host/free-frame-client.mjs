@@ -1,3 +1,4 @@
+import {validWorkingSetEdit} from './working-set-edit.mjs';
 import {searchProjectMap} from '../navigation/search.mjs';
 import {validateFrameRowWindows} from './frame-row-windows.mjs';
 import {createFreeFrameReadError} from './free-frame-read-error.mjs';
@@ -244,7 +245,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   if(value.search!==undefined&&value.workingSet!==undefined)throw Error('invalid-frame-query');
   const {role:ignored,...rest}=value;if(rest.rowWindows!==undefined)rest.rowWindows=validateFrameRowWindows(rest.rowWindows);return structuredClone(rest);
  }
- async function read(value,publish,location=null,retryToken=null,trigger=null){
+ async function read(value,publish,location=null,retryToken=null,trigger=null,rangeProject=null){
   if(readTerminal||recovery||backup||location&&!locationCurrent(location))return null;
   clearNativeInteraction();
   // A ready VIEW replaces this role's issued native plans. Do not replace them
@@ -274,7 +275,7 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
    if(location&&!locationCurrent(location))return null;if(!location)budget.check();if(++polls>600)throw Error('frame-preparation-limit');
    const current=grant;
    const timeoutMs=location?Math.max(1,6000-(elapsedNow()-location.started)):Math.min(6000,budget.remaining());
-   const getView=()=>runtime.sendMessage({v:1,type:'HOST_UI_VIEW',grantId:current.id,mountId:current.mountId,query:effective,...(retryToken?{retryToken}:{}),...(location?{locateProjectId:location.projectId}:{})});
+   const getView=()=>runtime.sendMessage({v:1,type:'HOST_UI_VIEW',grantId:current.id,mountId:current.mountId,query:effective,...(retryToken?{retryToken}:{}),...(location||rangeProject?{locateProjectId:location?.projectId??rangeProject.projectId}:{})});
    const request=()=>cancellable(getView,controller.signal);
    // Only a missing transport reply on the first read after a confirmed write
    // may be read once more. Keep one deadline and never repeat the write,
@@ -327,12 +328,18 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
    if(response.state!=='ready'||response.page?.protocol!=='vaiwl-free-frame/1'||response.page.role!==role||response.page.completeSnapshot!==false)throw Error('invalid-frame-view');
    if(Object.hasOwn(response.page,'nativeSelectionAvailable')&&response.page.nativeSelectionAvailable!==false)throw Error('invalid-frame-native-selection');
    const nextSession=response.page.viewSession;
-   if(location){
-    const found=response.location,groups=response.page.groups;
-    if(!found||Object.getPrototypeOf(found)!==Object.prototype||Reflect.ownKeys(found).sort().join(',')!=='found,projectId'||found.projectId!==location.projectId||typeof found.found!=='boolean')return null;
-    if(!found.found)return null;
-    if(response.page.scope!==location.scope||JSON.stringify(nextSession)!==location.session||response.page.segment!==(requested.segment??0)||response.page.search!==undefined||response.page.workingSet!==undefined||!groups||!Number.isSafeInteger(groups.offset)||groups.offset<0||groups.offset>1000000||groups.limit!==(requested.limit??8)||groups.offset%groups.limit!==0||!Number.isSafeInteger(groups.total)||groups.total<=groups.offset||!Array.isArray(groups.items)||groups.items.length!==Math.min(groups.limit,groups.total-groups.offset)||groups.hasMore!==(groups.offset+groups.items.length<groups.total)||groups.items.filter(group=>group.id===location.projectId).length!==1)return null;
-    effective={...requested,offset:groups.offset};
+   if(location||rangeProject){
+    const target=location??rangeProject,found=response.location,groups=response.page.groups;
+    if(!exactHostRecord(found,['found','projectId'])||found.projectId!==target.projectId||typeof found.found!=='boolean')return null;
+    if(response.page.scope!==target.scope||JSON.stringify(nextSession)!==target.session||response.page.segment!==(effective.segment??0)||response.page.search!==undefined||response.page.workingSet!==undefined)return null;
+    if(!found.found){
+     // A card can legitimately disappear during the authorized reread.
+     // A period change then stays on its first page. Migration still fails.
+     if(location||groups?.offset!==0)return null;
+    }else{
+     if(!groups||!Number.isSafeInteger(groups.offset)||groups.offset<0||groups.offset>1000000||groups.limit!==(effective.limit??8)||groups.offset%groups.limit!==0||!Number.isSafeInteger(groups.total)||groups.total<=groups.offset||!Array.isArray(groups.items)||groups.items.length!==Math.min(groups.limit,groups.total-groups.offset)||groups.hasMore!==(groups.offset+groups.items.length<groups.total)||groups.items.filter(group=>group.id===target.projectId).length!==1)return null;
+     effective={...effective,offset:groups.offset};
+    }
    }
    if(nextSession&&viewSession&&(nextSession.H!==viewSession.H||nextSession.T!==viewSession.T||nextSession.Z!==viewSession.Z)){
     const segment=relocateFreeSegment({candidateDay:viewSession.T-viewSession.H*(effective.segment??0)},nextSession);viewSession=nextSession;effective={segment,offset:0,limit:effective.limit??8,...(effective.search?{search:effective.search}:{}),...(effective.workingSet?{workingSet:effective.workingSet}:{})};continue;
@@ -454,9 +461,9 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   }catch{return {ok:false,reason:'current-entry-unavailable'};}
   finally{finishMutation(attempt,true);}
  }
- async function refreshCommittedHorizon(result,current,renderer){
+ async function refreshCommittedHorizon(result,current,renderer,rangeProject=null){
   dirty=false;
-  const pending=read(query,true,null,null,'post-commit'),ticket=serial;
+  const pending=read(query,true,null,null,'post-commit',rangeProject),ticket=serial;
   const page=await pending;
   if(!page||!live(ticket)||navigation!==renderer||grant?.id!==current.id||grant?.mountId!==current.mountId||
      page.viewSession?.H!==result.viewSession.H||page.viewSession?.policyRevision!==result.viewSession.policyRevision)return {ok:false,reason:'horizon-refresh-unavailable'};
@@ -479,16 +486,23 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
  async function setHorizon(value){if(readTerminal)return;
   if(closed||horizonPending||!grantCurrent()||!Number.isSafeInteger(workspaceRevision)||(value?.H!=='auto'&&!FREE_HORIZONS.includes(value?.H)))return {ok:false,reason:'horizon-change-unavailable'};
   const expectedH=value.H==='auto'?viewSession?.H:value.H;if(!FREE_HORIZONS.includes(expectedH))return {ok:false,reason:'horizon-change-unavailable'};
+  const projectId=value.anchorProjectId??null;
+  if(projectId!==null&&(!tokenOK(projectId)||['__proto__','prototype','constructor'].includes(projectId)||role!=='workspace'||query.search||query.workingSet))return {ok:false,reason:'horizon-change-unavailable'};
+  let windows;
+  try{windows=validateFrameRowWindows(value.rowWindows??[]);}catch{return {ok:false,reason:'horizon-change-unavailable'};}
   clearAutoNotice();const attempt={};horizonPending=attempt;const current=grant,renderer=navigation,ticket=serial;
   const operationId=globalThis.crypto.randomUUID();
   try{
-   const result=await withRequestDeadline(()=>runtime.sendMessage({v:1,type:'HOST_UI_SET_HORIZON',grantId:current.id,mountId:current.mountId,operationId,expectedRevision:workspaceRevision,H:value.H,segment:value.segment,anchorRefId:value.anchorRefId}),{now:elapsedNow,schedule,cancel});
+   const result=await withRequestDeadline(()=>runtime.sendMessage({v:1,type:'HOST_UI_SET_HORIZON',grantId:current.id,mountId:current.mountId,operationId,expectedRevision:workspaceRevision,H:value.H,segment:value.segment,anchorRefId:value.anchorRefId,...(projectId&&value.anchorRefId===null?{anchorProjectId:projectId}:{})}),{now:elapsedNow,schedule,cancel});
    if(closed||navigation!==renderer||grant?.id!==current.id||!grantCurrent()||serial!==ticket)return {ok:false,reason:'horizon-change-unavailable'};
    if(result?.ok!==true)return {ok:false,reason:result?.reason??'horizon-change-unavailable'};
    if(!Number.isSafeInteger(result.segment)||result.segment<0||result.segment>1000000||result.viewSession?.H!==expectedH||!Number.isSafeInteger(result.workspaceRevision))return {ok:false,reason:'invalid-horizon-response'};
    workspaceRevision=result.workspaceRevision;viewSession=result.viewSession;
-   query={segment:result.segment,offset:0,limit:8,...(query.search?{search:query.search}:{}),...(query.workingSet?{workingSet:query.workingSet}:{})};
-   return await refreshCommittedHorizon(result,current,renderer);
+   // Carry bounded window sizes across a time change, never a selection
+   // tied to the old page or any old rows. Locate within the fresh VIEW.
+   const rangeProject=projectId?{projectId,scope:projectionScope,session:JSON.stringify(viewSession)}:null;
+   query={segment:result.segment,offset:0,limit:8,...(windows.length&&!query.search&&!query.workingSet?{rowWindows:windows}:{}),...(query.search?{search:query.search}:{}),...(query.workingSet?{workingSet:query.workingSet}:{})};
+   return await refreshCommittedHorizon(result,current,renderer,rangeProject);
   }catch{return {ok:false,reason:'horizon-change-unavailable'};}
   finally{finishMutation(attempt);}
  }
@@ -508,12 +522,13 @@ export function createFreeFrameClient({document:doc,runtime,role,parentOrigin,on
   finally{finishMutation(attempt);}
  }
  async function changeWorkingSet(value){if(readTerminal)return;
-  if(!value||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).sort().join(',')!=='action,refId'||!['add','remove','move-up'].includes(value.action)||typeof value.refId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(value.refId))return {ok:false,reason:'invalid-working-set-request'};
+  if(!validWorkingSetEdit(value))return {ok:false,reason:'invalid-working-set-request'};
+  const edit=structuredClone(value);
   if(closed||horizonPending||!grantCurrent()||Date.parse(grant?.expiresAt)<=now()||!Number.isSafeInteger(workspaceRevision))return {ok:false,reason:'working-set-change-unavailable'};
   const attempt={};horizonPending=attempt;const current=grant,renderer=navigation,expectedRevision=workspaceRevision,epoch=readEpoch;
   const valid=()=>!readTerminal&&readEpoch===epoch&&!closed&&navigation===renderer&&grant?.id===current.id&&grant?.mountId===current.mountId&&grantCurrent()&&Date.parse(grant?.expiresAt)>now();
   try{
-   const result=await withRequestDeadline(()=>runtime.sendMessage({v:1,type:'HOST_UI_WORKING_SET',grantId:current.id,mountId:current.mountId,operationId:globalThis.crypto.randomUUID(),expectedRevision,action:value.action,refId:value.refId}),{now:elapsedNow,schedule,cancel});
+   const result=await withRequestDeadline(()=>runtime.sendMessage({v:1,type:'HOST_UI_WORKING_SET',grantId:current.id,mountId:current.mountId,operationId:globalThis.crypto.randomUUID(),expectedRevision,...edit}),{now:elapsedNow,schedule,cancel});
    if(!valid())return {ok:false,reason:'working-set-change-unavailable'};
    if(result?.ok!==true)return {ok:false,reason:result?.reason??'working-set-change-unavailable'};
    if(!Number.isSafeInteger(result.workspaceRevision)||result.workspaceRevision<expectedRevision||!Number.isSafeInteger(result.workingSet?.total)||result.workingSet.total<0||result.workingSet.total>1000||!(result.workingSet.currentRefId===null||typeof result.workingSet.currentRefId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(result.workingSet.currentRefId)))return {ok:false,reason:'invalid-working-set-response'};

@@ -19,7 +19,7 @@ export function createBrowserLocalMemory({clock=()=>new Date().toISOString()}={}
   if(prior)return prior.fingerprint===fingerprint?{ok:true,replayed:true,revision:prior.revision}:{ok:false,reason:'operation-conflict'};
   if(request.expectedRevision!==e[table].revision)return {ok:false,reason:'revision-conflict'};
   if(e.operations.size>=4096)throw Error('local-operation-capacity');
-  const next=reduce(e[table]);
+  const next=reduce(e[table],e.native);
   if(['projects','refs','hints'].some(k=>Object.keys(next[k]??{}).length>2000))throw Error('local-object-capacity');
   check(options);e[table]=next;e.operations.set(request.operationId,{fingerprint,revision:next.revision});return {ok:true,revision:next.revision};
  }
@@ -52,11 +52,28 @@ export function createBrowserLocalMemory({clock=()=>new Date().toISOString()}={}
    if(request.batch.events.length||request.batch.coverage.length||request.batch.sources.some(r=>r.id!==gate.sourceId||r.generation!==gate.generation||r.channel!=='host-evidence'||r.codecVersion!==3||r.profileId!==gate.profileId||r.profileVersion!==gate.profileVersion)||request.batch.hints.some(r=>r.sourceId!==gate.sourceId||r.generation!==gate.generation||r.hintType!=='local-recent-use'))throw Error('local-activity-source-mismatch');
    return cas(scope,request,{...options,guard:()=>gate.guard()&&(options?.guard?.()??true)},'evidence',current=>applyFreeEvidence(current,{type:'OBSERVE_FREE_EVIDENCE',batch:request.batch},{scope,now:clock(),channel:'host-evidence'}));}
  };
+ // Persistent workspaces register native anchors on ingestion. In RAM,
+ // enlist only the requested working-set anchors during the same preference
+ // CAS. This avoids duplicating the inventory on every navigation. Never
+ // accept titles, URLs or a project from a frame or another local session.
+ function withLocalAnchors(state,native,command){
+  const ids=command.id==='workingSet'?command.value?.refs:null;
+  if(!Array.isArray(ids)||ids.length>1000)return state;
+  let refs=state.refs;
+  for(const id of ids){
+   if(!tokenOK(id)||Object.hasOwn(refs,id)||!Object.hasOwn(native.refs,id))continue;
+   const row=native.refs[id],relation=native.membership[id];
+   if(refs===state.refs)refs={...refs};
+   refs[id]={id,nativeUrl:row.nativeUrl,projectId:relation?.state==='PROJECT'?relation.projectId:null,
+    nativeTitle:row.nativeTitle??'名称暂不可用',available:row.availability==='available'};
+  }
+  return refs===state.refs?state:{...state,refs};
+ }
  const workspaces={base,
   partitioned:{async storageInfo(){return null;},async partialContext(){return null;}},
   async partitionHeader(){return null;},async partitionVersion(){return null;},
   async read(scope,options){return {state:copy(entry(scope,options).state),view:null,diagnostics:{view:null}};},
-  async command(scope,request,options){if(request.command?.type!=='SET_PREFERENCE')throw Error('local-command-unavailable');return cas(scope,request,options,'state',state=>reduceCommand(state,request.command));}
+  async command(scope,request,options){if(request.command?.type!=='SET_PREFERENCE')throw Error('local-command-unavailable');return cas(scope,request,options,'state',(state,native)=>reduceCommand(withLocalAnchors(state,native,request.command),request.command));}
  };
  return Object.freeze({base,native,evidence,workspaces,discard:key=>spaces.delete(key),
   setGates({native:ng,activity:ag}){nativeGate=ng;activityGate=ag;},stop(){spaces.clear();}});

@@ -207,7 +207,7 @@ try{
     await page.getByRole('button',{name:'Native auxiliary action',exact:true}).click();
     report.checks.retainedHomeMember=await page.evaluate(()=>{const p=window.nativeFlowExtra;return {sameParents:p.branch.parentElement===p.parent&&p.button.parentElement===p.branch&&p.icon.parentElement===p.button&&p.hidden.parentElement===p.parent,nativeClick:p.clicks===1,inlineGraphicRetained:p.button.querySelector('svg')===p.icon&&getComputedStyle(p.icon).overflowX==='hidden',hiddenUntouched:p.hidden.outerHTML==='<div hidden=""></div>',workspaceVisible:[...document.querySelectorAll('[id$="_workspace"][data-va-owned]')].some(n=>getComputedStyle(n).display!=='none')};});
     assert.deepEqual(report.checks.retainedHomeMember,{sameParents:true,nativeClick:true,inlineGraphicRetained:true,hiddenUntouched:true,workspaceVisible:true});
-    const inventory=workspace.getByRole('button',{name:'其他已知聊天',exact:true});
+    const inventory=workspace.getByRole('button',{name:'归属待确认',exact:true});
     assert.equal(await inventory.getAttribute('aria-expanded'),'true');
     await inventory.evaluate(n=>n.click());
     const content=await workspace.locator('.workspace').innerText(),beforeDraft=await page.locator('textarea').inputValue();
@@ -834,7 +834,7 @@ try{
     const control=await context.newPage();await control.goto('chrome-extension://'+id+'/status.html');await page.bringToFront();
     assert.equal((await control.evaluate(()=>chrome.runtime.sendMessage({v:1,type:'HOST_LOCAL_SPACE',action:'unlock'}))).ok,true);
     await formal.getByRole('link',{name:'Known latest fixture',exact:true}).first().waitFor();
-    const more=formal.getByRole('button',{name:'显示更多其他已知聊天',exact:true});
+    const more=formal.getByRole('button',{name:'显示更多归属待确认',exact:true});
     // Existing row-window pagination is exercised without inventing extra records.
     await more.waitFor();await more.click();
     await formal.getByRole('link',{name:'Known fixture 12',exact:true}).waitFor();
@@ -876,7 +876,7 @@ try{
   assert.equal(await progressive.locator('textarea').inputValue(),'fixture draft');
   await progressive.getByRole('button',{name:'返回工作空间',exact:true}).click();
   await formal.locator('a[href="'+origin+'/c/'+newId+'"]').first().waitFor({timeout:15000});
-  await formal.getByText('其他已知聊天',{exact:true}).first().waitFor();
+  await formal.getByText('归属待确认',{exact:true}).first().waitFor();
   assert.equal((await control.evaluate(()=>chrome.runtime.sendMessage({v:1,type:'HOST_LOCAL_SPACE',action:'status'}))).mode,'personal');
   const w=context.serviceWorkers().find(w=>w.url().startsWith('chrome-extension://'+id+'/'));
   const passiveOnly=await w.evaluate(async()=>{
@@ -965,8 +965,8 @@ try{
   });assert.deepEqual(proof,{masked:Array.from({length:12},(_,i)=>i+3),native:true,maskedHidden:true,sidebarClosed:false,draft:true});
   const sidebarFrame=page.frames().find(f=>f.url()==='chrome-extension://'+id+'/sidebar.html');
   const sidebarUI=page.frameLocator('iframe[src="chrome-extension://'+id+'/sidebar.html"]');
-  await sidebarUI.getByRole('button',{name:'其他已知聊天',exact:true}).click();
-  await sidebarUI.getByRole('button',{name:'显示更多其他已知聊天',exact:true}).click();
+  await sidebarUI.getByRole('button',{name:'归属待确认',exact:true}).click();
+  await sidebarUI.getByRole('button',{name:'显示更多归属待确认',exact:true}).click();
   await sidebarUI.getByRole('link',{name:'Known fixture 14',exact:true}).waitFor();
   const fit=await sidebarFrame.evaluate(()=>{
    const root=[...document.querySelectorAll('*')].find(n=>n.shadowRoot)?.shadowRoot,nav=root.querySelector('.themes'),head=root.querySelector('.toolbar'),foot=root.querySelector('.sidebar-footer');

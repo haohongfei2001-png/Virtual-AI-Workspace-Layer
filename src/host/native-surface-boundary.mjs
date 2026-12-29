@@ -132,7 +132,7 @@ export function paneProjectHeader(document,profile,nav,group){
   const expanded=button.getAttribute('aria-expanded'),nativeTitle=group.getAttribute('data-app-action-sidebar-project-label');
   if(!['true','false'].includes(expanded)||!nativeTitle||nativeTitle.length>200||nativeTitle.trim()!==nativeTitle||
      button.textContent.trim()!==nativeTitle)return null;
-  return {projectId,nativeTitle,container,drop,header,expanded:expanded==='true'};
+  return {projectId,nativeTitle,container,drop,header,control:button,expanded:expanded==='true'};
  }catch{return null;}
 }
 
@@ -160,7 +160,7 @@ export function paneProjectMember(document,profile,urlPolicy,nav,anchor){
   if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(archiveId)&&archiveId!==target.conversationId)return null;
   const title=anchor.getAttribute('aria-label');
   if(!title||title.length>200||title.trim()!==title||anchor.textContent.trim()!==title)return null;
-  return {projectId:project.projectId,nativeTitle:project.nativeTitle,conversationId:target.conversationId};
+  return {projectId:project.projectId,nativeTitle:project.nativeTitle,conversationId:target.conversationId,control:project.control};
  }catch{return null;}
 }
 
@@ -212,9 +212,23 @@ export function observedProjectAssociation(document,profile,urlPolicy,root,admit
   const leaf=title.children.length===0?title:title.children.length===1&&title.firstElementChild.tagName==='SPAN'&&title.firstElementChild.children.length===0&&!title.firstElementChild.matches('[role],[tabindex],[contenteditable]')&&![...title.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())?title.firstElementChild:null;
   if(!leaf||!visible(document,leaf))return null;
   const nativeTitle=(leaf.textContent??'').trim();if(!nativeTitle||nativeTitle.length>200)return null;
-  const list=root.parentElement,tabs=list?.querySelectorAll('[role="tablist"]');
-  if(list?.lastElementChild!==root||tabs?.length!==1||!list.firstElementChild.contains(tabs[0])||!visible(document,tabs[0]))return null;
-  if(list.children.length!==2&&(list.children.length!==3||!closedWorkspaceBefore(document,root,isOwnedSurface)))return null;
+  // Chat panels can be the final child or have a single inert layout
+  // wrapper of their own. The latter is also the slot used by the renderer.
+  // Never ascend past that one wrapper or admit another tab/panel/control.
+  const holder=root.parentElement;
+  if(holder?.lastElementChild!==root)return null;
+  const direct=holder.querySelectorAll('[role="tablist"]');
+  const owned=holder.children.length>1&&closedWorkspaceBefore(document,root,isOwnedSurface);
+  const count=holder.children.length-(owned?1:0);
+  let list=holder,tabs=direct;
+  if(!direct.length&&count===1){
+   if(holder.tagName!=='DIV'||holder.matches('[role],[inert],[tabindex],[contenteditable],[hidden],[aria-hidden=true],[onclick]')||
+      holder.shadowRoot||!visible(document,holder)||[...holder.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))return null;
+   list=holder.parentElement;
+   if(!list||!main.contains(list)||list.lastElementChild!==holder||list.children.length!==2)return null;
+   tabs=list.querySelectorAll('[role="tablist"]');
+  }else if(count!==2)return null;
+  if(tabs.length!==1||!list.firstElementChild.contains(tabs[0])||!visible(document,tabs[0]))return null;
   const selected=tabs[0].querySelectorAll('[role="tab"][aria-selected="true"]');
   if(selected.length!==1||!visible(document,selected[0]))return null;
   // A selected tab beside a stale panel is not a membership witness. Prove
@@ -244,7 +258,7 @@ export function observedProjectAssociation(document,profile,urlPolicy,root,admit
    if(!linked&&observedProjectListTitle(document,anchor,root,undefined,admitted))linked=anchor;
   }
   if(!linked)return null;
-  return {projectId:route.projectId,nativeTitle,navigationURL:route.navigationURL,nodes:[main,root,title,selected[0],linked],key:JSON.stringify([route.projectId,nativeTitle,linked.getAttribute('href')])};
+  return {projectId:route.projectId,nativeTitle,navigationURL:route.navigationURL,nodes:[main,root,holder,list,title,selected[0],linked],key:JSON.stringify([route.projectId,nativeTitle,linked.getAttribute('href')])};
  }catch{return null;}
 }
 

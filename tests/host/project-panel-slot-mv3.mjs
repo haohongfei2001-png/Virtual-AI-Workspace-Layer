@@ -86,6 +86,10 @@ try{
   const frame=workspace.frameLocator('iframe');
   await frame.locator('.workspace').waitFor();
   await frame.getByRole('link',{name:'Native B',exact:true}).first().waitFor();
+  const card=frame.locator('.card').filter({hasText:'Native Project'});
+  await card.getByRole('link',{name:'Native A',exact:true}).waitFor();
+  assert.equal(await card.count(),1);
+  assert.equal(await frame.locator('.free-list').getByRole('link',{name:'Native A',exact:true}).count(),0);
   assert(await workspace.evaluate(async n=>{
    const original=n.querySelector('iframe');
    for(let i=0;i<8;i++){
@@ -165,6 +169,54 @@ try{
   console.log(JSON.stringify(report.response));
   report.checks.push('twenty-trusted-round-trips');
  }
+ if(process.argv.includes('--workspace-actions')){
+  const frame=workspace.frameLocator('iframe');
+  const header=frame.getByRole('button',{name:'工作空间菜单',exact:true});
+  const tool=name=>frame.getByRole('button',{name,exact:true});
+  const ui=frame.locator('[data-vaiwl-design="workspace-2026"]');
+  assert.equal(await ui.count(),1);
+  await header.click();
+  await page.keyboard.press('Escape');
+  assert(await header.evaluate(n=>n.getRootNode().activeElement===n&&n.getAttribute('aria-expanded')==='false'));
+  await header.click();await tool('工作空间设置').click();
+  const appearance=frame.getByLabel('工作空间外观',{exact:true});
+  await appearance.selectOption('dark');
+  assert.equal(await ui.getAttribute('data-work-theme'),'dark');
+  await appearance.selectOption('auto');
+  const follow=tool('阅读时展开当前项目');
+  for(const expected of ['false','true']){
+   await follow.click();assert.equal(await follow.getAttribute('aria-pressed'),expected);
+  }
+  await tool('本地数据').click();await tool('返回设置').click();
+  await tool('关闭设置').click();
+  const card=frame.locator('.card').filter({hasText:'Native A'}).first();
+  await card.locator('.card-head').hover();await card.locator('.card-actions').click();
+  await frame.getByRole('menuitem',{name:'编辑工作集',exact:true}).click();
+  const editor=frame.getByRole('dialog',{name:'编辑工作集'});
+  const check=editor.getByRole('checkbox').first();
+  await check.check();await editor.getByRole('searchbox').fill('absent-zzzz');
+  assert.equal(await editor.getByRole('checkbox').count(),0);
+  await page.keyboard.press('Escape');
+  if(await editor.isVisible())await page.keyboard.press('Escape');
+  await editor.waitFor({state:'hidden'});
+  await preserved();
+  report.checks.push('workspace-design-and-controls');
+  await card.locator('.card-head').hover();await card.locator('.card-actions').click();
+  await frame.getByRole('menuitem',{name:'编辑工作集',exact:true}).click();
+  assert.equal(await check.isChecked(),false);
+  const member=await check.locator('..').innerText();
+  await check.check();await tool('完成编辑').click();
+  await frame.getByText('工作集已更新',{exact:true}).waitFor();
+  await header.click();await tool('当前工作集').click();
+  const row=frame.locator('.working-set-saved').filter({hasText:member});
+  await row.getByRole('button',{name:'从工作集移除'}).click();
+  await tool('撤销').waitFor();
+  assert.equal(await row.count(),0);
+  await tool('撤销').click();await row.waitFor();
+  await tool('返回工作空间').click();
+  await card.waitFor();await preserved();
+  report.checks.push('workspace-batch-cancel-confirm-remove-undo');
+ }
  if(pressure){
   assert(process.argv.includes('--measure-return')&&points.every(p=>p&&p.width>0&&p.height>0));
   report.cadenceSummary=await replayClicks({page,points,report,preserved,original});
@@ -176,8 +228,8 @@ try{
   // observation profile has a separate hard deadline and cannot prove this.
   const frame=workspace.frameLocator('iframe');
   const byName=name=>frame.getByRole('button',{name,exact:true});
-  await byName('工作空间设置').click();
-  await byName('查找已知项目与聊天').click();
+  await byName('工作空间菜单').click();
+  await byName('查找工作空间').click();
   const input=frame.getByRole('searchbox',{name:'已知聊天查找输入',exact:true});
   await input.click();
   const first=await input.elementHandle(),start=performance.now();

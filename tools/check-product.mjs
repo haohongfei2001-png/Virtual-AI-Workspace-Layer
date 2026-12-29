@@ -41,8 +41,11 @@ try{
   ['speed-contract',['--test','tests/host/panel-speed.test.mjs','tests/host/return-budget.test.mjs']],
   ['search-editor',['tests/host/ui10-search-early-input-browser.mjs',join(directory,'editor.json')]],
   ['scroll-contract',['--test','tests/host/continuity-renewal.test.mjs']],
-  ['continuity-and-project-contract',['--test','tests/host/frame-query-continuity.test.mjs','tests/host/pane-membership-reach.test.mjs']],
+  ['continuity-and-project-contract',['--test','tests/host/frame-query-continuity.test.mjs','tests/host/pane-membership-reach.test.mjs','tests/host/browser-local-activity.test.mjs','tests/host/browser-local-working-set.test.mjs']],
   ['membership',['tests/host/membership-renewal-browser.mjs']],
+  ['source-links-contract',['--test','tests/host/snippet-source-links.test.mjs']],
+  ['source-links',['tests/host/snippet-source-links-browser.mjs']],
+  ['project-cards',['tests/host/workspace-project-cards-browser.mjs']],
   ['project-reach',['tests/host/pane-membership-reach-browser.mjs']],
   ['panel-cost',['tests/host/project-sidebar-proof-browser.mjs']],
   ['url-contract',['--test','tests/host/membership-renewal-url.test.mjs']],
@@ -53,6 +56,7 @@ try{
   ['candidate',['tests/host/project-panel-slot-mv3.mjs','--sustained',...(measure?['--measure-return']:[])]],
   ...measure?[['pressure',['tests/host/project-panel-slot-mv3.mjs','--measure-return','--pressure']]]:[],
   ...quick?[]:[
+   ['workspace-actions',['tests/host/project-panel-slot-mv3.mjs','--workspace-actions']],
    ['project-thread',['tests/host/project-panel-slot-mv3.mjs','--thread']],
    ['header',['tests/host/reading-return-gap-browser.mjs']],
    ['diagnostic',['tests/host/project-wrapper-diagnostic-mv3.mjs']],
@@ -75,8 +79,10 @@ try{
      for(const mode of ['composition','owner-during-edit','cancelled-edit','revoke-during-edit'])
       assert(summary.checks.some(c=>c.mode===mode),mode);
     }
-    else if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
-    else if(name==='project-reach')assert(summary.checks>=21&&summary.failed.length===0);
+    else if(name==='source-links')assert(summary.sourceAndPreview&&summary.selectionDisabled&&summary.invalidLinksBlocked);
+    else if(name==='project-cards')assert(summary.widths===9&&summary.failed.length===0);
+    else if(name==='membership')assert(summary.checks>=36&&summary.failed.length===0);
+    else if(name==='project-reach')assert(summary.checks>=28&&summary.failed.length===0);
     else if(name==='panel-cost'){
      assert.equal(summary.status,'PASS');
      const checks=Object.values(summary.checks);
@@ -84,6 +90,11 @@ try{
     }
     else if(name==='continuity')assert(summary.nativeFocusPreserved&&summary.reloadScroll>0);
     else assert.equal(summary.status,name==='header'?'PASS_WEB_MECHANISM_ONLY':'PASS');
+    if(name==='workspace-actions'){
+     assert.equal(summary.buildManifestHash,report.buildManifestHash);
+     for(const check of ['workspace-design-and-controls','workspace-batch-cancel-confirm-remove-undo'])
+      assert(summary.checks.includes(check),check);
+    }
     if(name==='project-thread'){
      assert.equal(summary.buildManifestHash,report.buildManifestHash);
      const run=JSON.parse(readFileSync(summary.report,'utf8'));
@@ -101,11 +112,13 @@ try{
      row.timingReport=summary.report;
      report.pressure={cadence:run.cadenceSummary,editing:run.editingSurface,
       text:run.inputBursts.map(({delay,attempted,valid})=>({delay,attempted,valid}))};
-     assert.deepEqual(run.cadenceSummary.map(c=>c.period),[300,150]);
+     assert.deepEqual(run.cadenceSummary.map(c=>c.period),[300,150,60]);
      assert.deepEqual(run.inputBursts.map(g=>g.delay),[0,12]);
      assert(run.inputBursts.every(g=>g.attempted===16&&g.valid===16)&&run.editingSurface.moves===0);
      console.log(JSON.stringify(report.pressure));
-     assert(run.cadenceSummary.every(c=>c.passed),'Fixed pacing missed a deadline');
+     assert(run.cadenceSummary.slice(0,2).every(c=>c.passed),'Fixed pacing missed a deadline');
+     assert(run.cadenceSummary[2].overload===true&&run.cadence[2].received===40);
+
     }
     if(name==='candidate'){
      assert.equal(summary.buildManifestHash,report.buildManifestHash);

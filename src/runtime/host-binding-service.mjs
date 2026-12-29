@@ -103,7 +103,7 @@ export function createHostBindingService({extensionId,getFrame,getContexts=null,
  }:null;
  const currentNavigation=ui&&observations&&dispatchCurrent?createHostCurrentNavigation({ui,observations,bridge:dispatchCurrent,onConfirmedUse:recordLocalUse,urlPolicy:navigationURLPolicy,elapsedNow,schedule,cancel}):null;
  if(localMemory)localMemory.setGates({native:observations.gate,activity:(scope,request)=>localUse?.gate(scope,request)});
- const views=ui&&readService?createHostViewService({ui,readService,navigationURLPolicy,workspaceRepository,nativeWritePending:scopeKey=>observations?.isNativeWritePending(scopeKey)===true,prepareNavigation,readNativeManagement,openLocalData,registerCurrentNavigation:currentNavigation?input=>currentNavigation.register(input):null,nativeCandidatesEnabled:!!candidateBridge,nativeSelectionAvailable:selectionBridge!==null,presentSurface,clock:()=>new Date(now()).toISOString(),elapsedNow,schedule,cancel}):null;
+ const views=ui&&readService?createHostViewService({ui,readService,decorateProjects:observations?.decorateProjects,navigationURLPolicy,workspaceRepository,nativeWritePending:scopeKey=>observations?.isNativeWritePending(scopeKey)===true,prepareNavigation,readNativeManagement,openLocalData,registerCurrentNavigation:currentNavigation?input=>currentNavigation.register(input):null,nativeCandidatesEnabled:!!candidateBridge,nativeSelectionAvailable:selectionBridge!==null,presentSurface,clock:()=>new Date(now()).toISOString(),elapsedNow,schedule,cancel}):null;
  const candidates=ui&&candidateBridge?createHostCandidateService({ui,bridge:candidateBridge,elapsedNow,schedule,cancel,makeId}):null;
  // The existing UI owner still supplies document/scope authority. BrowserLocal
  // durable assets additionally require an explicitly confirmed personal space,
@@ -257,7 +257,9 @@ export function createHostBindingService({extensionId,getFrame,getContexts=null,
   if(!browserLocal||!recordLocalUse)return false;
   const arrival=authority.takeArrival(frame),scope=authority.scopeFor(frame),grant=authority.peek(frame).grant,route=navigationURLPolicy?.parse(frame.actualURL);
   if(!arrival||!scope||route?.kind!=='conversation')return false;
-  const guard=()=>serviceActive&&authority.peek(frame).grant===grant&&now()<arrival.until;
+  // A focus refresh may reissue the same grant while this local write
+  // awaits storage. Preserve the original epoch, scope and both deadlines.
+  const guard=()=>serviceActive&&resolutionCurrent(frame,grant)&&grant.scopeKey===scope.key&&now()<arrival.until;
   try{await recordLocalUse({scope,conversationId:route.conversationId,actionId:arrival.actionId,guard});return guard();}catch{return false;}
  }
  function tabClosed(tabId){contextRecovery?.forgetTab(tabId);ingestionPasses?.invalidateTab(tabId);oldSendTerminal?.invalidateTab(tabId);firstSend?.invalidateTab(tabId);observations?.invalidateTab(tabId);broker.tabClosed(tabId);authority.invalidateTab(tabId);ui?.revokeTab(tabId);views?.revokeTab(tabId);}

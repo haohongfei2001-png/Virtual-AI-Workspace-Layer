@@ -1,3 +1,4 @@
+import {projectAppearance} from './project-appearance.mjs';
 import {profileElement,observedProjectListTitle,observedProjectAssociation,navigationVisible,checkedNoProject,paneProjectMember} from './native-surface-boundary.mjs';
 import {createBoundedHandleRegistry} from './bounded-handle-registry.mjs';
 import {exactHostRecord} from './contract.mjs';
@@ -120,7 +121,36 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       }
     }
     const limit=Math.max(1,Math.min(256,Number.isInteger(profile.maxCandidates)?profile.maxCandidates:256));
-    const paneAliases=new Map(),ambiguousIds=new Set();
+    const marks=new WeakMap();
+    const appearance=control=>{
+      if(profile.visibleNavigationOnly!==true||profile.nativePaneFlow!=='pane-v1'||!control)return {};
+      if(!marks.has(control))marks.set(control,projectAppearance(control));
+      return marks.get(control);
+    };
+    const paneAliases=new Map(),ambiguousIds=new Set(),preferredAliases=new Map(),projectAliases=new Map();
+    // A rename can briefly expose two different links to one project. Isolate
+    // that ID even across walker pages, without rejecting unrelated projects
+    // or allowing a stored project to authorize the disputed group.
+    function ambiguousProject(id){
+      if(!pane||!profile.visibleNavigationOnly||!/^g-p-[0-9a-f]{32}$/.test(id))return false;
+      if(projectAliases.has(id))return projectAliases.get(id);
+      const peers=roots.get('projects')?.querySelectorAll('a[href*="/g/'+id+'"][href$="/project"]');
+      if(!peers||peers.length<2||peers.length>8){
+        const conflict=(peers?.length??0)>8;
+        projectAliases.set(id,conflict);return conflict;
+      }
+      let first=null;
+      for(const peer of peers){
+        const parsed=urlPolicy.parse(peer.getAttribute('href'));
+        if(parsed.kind!=='project'||parsed.projectId!==id||!navigationVisible(document,peer))continue;
+        const label=title(peer);
+        if(first&&(first.url!==parsed.navigationURL||first.title!==label.nativeTitle||first.state!==label.titleState)){
+          projectAliases.set(id,true);return true;
+        }
+        first={url:parsed.navigationURL,title:label.nativeTitle,state:label.titleState};
+      }
+      projectAliases.set(id,false);return false;
+    }
     // Query only exact chat IDs, including aliases beyond this walker's page.
     // Container hints can veto a contradictory link but cannot prove a join.
     function ambiguousPaneTarget(id){
@@ -131,10 +161,28 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
         if(!root)continue;
         const peers=root.querySelectorAll('a[href$="/c/'+id+'"]');
         if(peers.length>8)return true;
+        let label=null,group=null;
         for(const peer of peers){
           if(!navigationVisible(document,peer))continue;
           const other=urlPolicy.parse(peer.getAttribute('href'));
-          if(other.kind!=='conversation'||other.conversationId!==id||!other.containerHint)continue;
+          if(other.kind!=='conversation'||other.conversationId!==id)continue;
+          // Only compare sidebar titles. A Project list's preview is never
+          // read as a title. Prefer a verified member over a plain duplicate
+          // so a later walker page cannot overwrite its exact route.
+          if(peers.length>1&&root===roots.get('history')){
+            const peerLabel=title(peer);
+            if(label&&(label.titleState!==peerLabel.titleState||label.nativeTitle!==peerLabel.nativeTitle)){
+              paneAliases.set(id,true);return true;
+            }
+            label=peerLabel;
+            const member=other.containerHint&&paneProjectMember(document,profile,urlPolicy,root,peer);
+            if(member){
+              if(group&&group!==member.nativeTitle){paneAliases.set(id,true);return true;}
+              group=member.nativeTitle;
+              if(!preferredAliases.has(id))preferredAliases.set(id,peer);
+            }
+          }
+          if(!other.containerHint)continue;
           if(hint&&hint!==other.containerHint){paneAliases.set(id,true);return true;}
           hint=other.containerHint;
         }
@@ -152,11 +200,14 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       if(!parsed&&!(entity==='project'&&node.tagName==='BUTTON')) return null;
       const id=parsed?.kind===entity?(entity==='project'?parsed.projectId:parsed.conversationId):null;
       if(candidateOnly&&id)return null;
-      if(entity==='conversation'&&id&&(ambiguousIds.has(id)||ambiguousPaneTarget(id)))return null;
+      if(entity==='project'&&id&&ambiguousProject(id))return null;
+      if(entity==='conversation'&&id&&(ambiguousIds.has(id)||ambiguousPaneTarget(id)||
+         regionKind==='history'&&preferredAliases.has(id)&&preferredAliases.get(id)!==node))return null;
       const label=isProjectList(regionKind)?observedProjectListTitle(document,node,root,code=>{if(!candidateOnly)summary.memberReject[code]=Math.min(256,summary.memberReject[code]+1);},membershipVisible):title(node);if(!label)return null;
       const handle=control(node,root,regionKind,entity,id?JSON.stringify([entity,id,parsed.navigationURL]):null,label.titleState==='exact'?label.nativeTitle:null);
       const target=id?{kind:'resolved',entity,nativeId:id,navigationURL:parsed.navigationURL,liveHandle:handle}:{kind:'live-control',control:handle,navigationURL:null};
-      const result={renderKey:id?`${entity}:${id}`:`candidate:${handle.id}`,entity,...label,target,evidence:evidence(regionKind,isProjectList(regionKind)?'title-leaf':'textContent',href?'href':'button')};
+      const result={renderKey:id?`${entity}:${id}`:`candidate:${handle.id}`,entity,...label,target,
+        ...(entity==='project'&&id&&regionKind==='projects'&&label.titleState==='exact'?appearance(node):{}),evidence:evidence(regionKind,isProjectList(regionKind)?'title-leaf':'textContent',href?'href':'button')};
       // An exact member anchor can replace an earlier ordinary alias. Carry
       // the entire observed candidate (including its own handle) or neither.
       if(entity==='conversation'&&id){
@@ -194,7 +245,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
     if(!candidateOnly)summary.association=panelAssociation?1:0;
     if(panelAssociation){
       currentProjectId=panelAssociation.projectId;contextNodes=panelAssociation.nodes;contextValue=panelAssociation.key;
-      candidates.push({renderKey:`project:${currentProjectId}`,entity:'project',nativeTitle:panelAssociation.nativeTitle,titleState:'exact',target:{kind:'resolved',entity:'project',nativeId:currentProjectId,navigationURL:panelAssociation.navigationURL,liveHandle:null},evidence:evidence('current-project-route','current-project-title','members','route-linked-member')});
+      candidates.push({renderKey:`project:${currentProjectId}`,entity:'project',nativeTitle:panelAssociation.nativeTitle,titleState:'exact',...appearance(panelAssociation.nodes[2]),target:{kind:'resolved',entity:'project',nativeId:currentProjectId,navigationURL:panelAssociation.navigationURL,liveHandle:null},evidence:evidence('current-project-route','current-project-title','members','route-linked-member')});
     }
     if(!candidateOnly&&route.kind==='project'&&hasMemberAssociation&&members&&members.getAttribute(profile.memberProjectIdAttribute)===route.projectId&&profile.currentProjectTitle&&profile.currentProjectHeader){
       const heading=unique(profile.currentProjectTitle),header=unique(profile.currentProjectHeader);
@@ -284,7 +335,7 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       if(regionKind==='members'&&visible(root)&&visible(node)&&route.kind==='project'&&(panelAssociation?.projectId===route.projectId||hasMemberAssociation&&root.getAttribute(profile.memberProjectIdAttribute)===route.projectId)){claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:route.projectId,upstreamRevision:null,evidence:evidence('members','current-project-route',...(panelAssociation?['route-linked-member']:[]))});if(currentProjectId===route.projectId)page.memberIds.add(conversationId);}
       else if(sameProject&&linked.conversationId===conversationId&&item.titleState==='exact'&&
               (project?project.nativeTitle===linked.nativeTitle:candidates.length<limit)){
-        if(!project)candidates.push({renderKey:'project:'+linked.projectId,entity:'project',nativeTitle:linked.nativeTitle,titleState:'exact',
+        if(!project)candidates.push({renderKey:'project:'+linked.projectId,entity:'project',nativeTitle:linked.nativeTitle,titleState:'exact',...appearance(linked.control),
           target:{kind:'resolved',entity:'project',nativeId:linked.projectId,navigationURL:route.navigationURL,liveHandle:null},
           evidence:evidence('current-project-route','native-sidebar-project','route-linked-member')});
         claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:linked.projectId,upstreamRevision:null,
@@ -292,14 +343,14 @@ export function createSurfaceDiscovery({document,binding,urlPolicy,profile=LEGAC
       }
       // An expanded disclosure has no project destination. Only propose a
       // join to the owner's independently observed, still-live project URL.
-      else if(revisit&&linked?.conversationId===conversationId&&item.titleState==='exact'){
+      else if(revisit&&linked?.conversationId===conversationId&&item.titleState==='exact'&&!ambiguousProject(linked.projectId)){
         const previous=claims.get(conversationId);
         if(previous?.reason==='ambiguous-pane-member'||previous?.asserted==='PROJECT'&&
             (previous.projectId!==linked.projectId||previous.projectLabel!==linked.nativeTitle)||
             route.conversationId===conversationId&&route.containerHint&&route.containerHint!==linked.projectId){
           claims.set(conversationId,{conversationId,asserted:'UNKNOWN',projectId:null,reason:'ambiguous-pane-member',evidence:evidence(regionKind)});
         }else if(candidates.includes(item)){
-          claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:linked.projectId,projectLabel:linked.nativeTitle,
+          claims.set(conversationId,{conversationId,asserted:'PROJECT',projectId:linked.projectId,projectLabel:linked.nativeTitle,...appearance(linked.control),
             upstreamRevision:null,evidence:evidence('members','native-sidebar-project','expanded-member-link')});
         }
       }

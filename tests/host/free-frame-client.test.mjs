@@ -956,3 +956,17 @@ test('restored keyboard focus sizes an expanded native-NAV frame before reveal',
  focused=true;f.emit({type:'VAIWL_UI_SURFACE_STATE',revision:1,visible:false});focus({top:800,bottom:834,height:34});assert.equal(f.parentMessages.length,2);
  f.disconnect();const retiredCount=f.parentMessages.length;focus({top:800,bottom:834,height:34});assert.equal(f.parentMessages.length,retiredCount);
 });
+
+test('horizon change locates a shifted project on the fresh page with bounded capacities and no stale selection',async t=>{
+ const f=fixture();t.after(()=>f.client.stop());
+ let session={H:30,T:20740,Z:'UTC',policyRevision:0};
+ f.setView(async m=>({ok:true,state:'ready',page:{...f.page(),segment:m.query.segment??0,groups:{items:[{id:'P2',name:'Second'}],offset:m.locateProjectId?8:0,limit:8,total:m.locateProjectId?9:1,hasMore:false},workspaceRevision:5,viewSession:session},...(m.locateProjectId?{location:{projectId:'P2',found:true}}:{}),navigation:[]}));
+ await f.client.start();await drain();
+ const send=f.runtime.sendMessage,writes=[];
+ f.runtime.sendMessage=m=>{if(m.type==='HOST_UI_SET_HORIZON'){writes.push(m);session={...session,H:7,policyRevision:1};return Promise.resolve({ok:true,segment:5,viewSession:session,workspaceRevision:6});}return send(m);};
+ const rowWindows=[{groupId:'P2',list:'current',rowOffset:0,rowLimit:17}];
+ const result=await f.nav.onHorizonRequest({H:7,segment:1,anchorRefId:'P2_5',anchorProjectId:'P2',rowWindows});await drain();
+ assert.equal(result.ok,true);assert.equal(writes.length,1);assert.equal(writes[0].anchorRefId,'P2_5');assert(!('rowWindows' in writes[0]));assert(!('anchorProjectId' in writes[0]));
+ assert.equal(f.calls.at(-1).locateProjectId,'P2');assert.deepEqual(f.calls.at(-1).query,{segment:5,offset:0,limit:8,rowWindows});
+ assert.equal(f.pages.at(-1).groups.offset,8);
+});

@@ -533,3 +533,126 @@ test('source-revoked settings intent expires after six seconds without restoring
  assert.equal(f.button('工作空间设置').getAttribute('aria-expanded'),'false');assert.equal(f.button('关闭设置'),undefined);assert.equal(f.button('备份与导入'),undefined);assert.equal(f.pane().activeElement??null,null);
  retired.click();assert.deepEqual(calls,[]);f.button('工作空间设置').click();f.button('备份与导入').click();assert.deepEqual(calls,['backup'],'expiry does not block a new explicit settings intent');
 });
+
+test('same-scope find restores the committed text, page, fresh hit and relative position without saving search in layout',async t=>{
+ const calls=[],layouts=[];let stamp='before',shift=0;
+ const f=fixture('workspace',q=>{
+  calls.push(q);
+  return q.search?searchReply(q.search,[{...row('hit'),displayTitle:stamp}],80):projection();
+ },null,null,{}, {onViewChange:v=>layouts.push(structuredClone(v))});t.after(()=>f.nav.stop());
+ const make=f.doc.createElement;
+ f.doc.createElement=tag=>{
+  const item=make(tag);item.getBoundingClientRect=()=>({top:item.getAttribute('data-ref-id')==='hit'?350+shift-(f.nav.roots()?.workspace?.scroller?.scrollTop??0):0,height:35});return item;
+ };
+ const open=()=>f.nav.present({kind:'search-known',themeId:'P1'});
+ f.nav.updateFrameProjection(projection());open();await tick();
+ const input=f.pane().querySelector('input');input.value='local only';input.oninput();await tick();
+ f.button('显示更多查找结果').click();await tick();
+ const results=f.pane().querySelector('.search-results'),hit=results.querySelector('[data-ref-id="hit"]');
+ f.nav.roots().workspace.scroller.scrollTop=251;
+ for(const activate of results.events.click)activate({button:0,composedPath:()=>[hit,results]});
+ assert.equal(hit.getAttribute('data-search-hit'),'true');
+ f.nav.enterReading();f.nav.showWorkspace();await tick();
+ assert.equal(f.pane().querySelector('input'),null,'return opens the overview');
+ stamp='fresh';shift=40;open();await tick();
+ assert.deepEqual(calls.at(-1).search,{query:'local only',projectId:'P1',offset:24,limit:24});
+ assert.equal(f.pane().querySelector('input').value,'local only');
+ const restored=f.pane().querySelector('[data-search-hit]');
+ assert.equal(restored.getAttribute('data-ref-id'),'hit');assert.equal(restored.querySelector('.window-title').textContent,stamp);
+ assert.equal(f.nav.roots().workspace.scroller.scrollTop,291);
+ assert(!JSON.stringify(layouts).includes('local only'));assert(!JSON.stringify(f.intents).includes('local only'));
+});
+for(const boundary of ['clear','other-project','general','scope','revoke','access'])test('find drops its volatile trail on '+boundary,async t=>{
+ const calls=[],f=fixture('workspace',q=>{calls.push(q);return q.search?searchReply(q.search,[row('match')]):projection();});t.after(()=>f.nav.stop());
+ const open=themeId=>f.nav.present({kind:'search-known',themeId});
+ f.nav.updateFrameProjection(projection());open('P1');await tick();
+ const input=f.pane().querySelector('input');input.value='temporary';input.oninput();await tick();
+ if(boundary==='clear'){input.value='';input.oninput();await tick();}
+ f.button('关闭已知查找').click();await tick();
+ if(boundary==='general'||boundary==='other-project'){open(boundary==='general'?null:'P2');await tick();assert.equal(calls.at(-1).search.query,'');f.button('关闭已知查找').click();await tick();}
+ if(boundary==='scope'){f.nav.updateFrameProjection({...projection(),scope:'elsewhere'});f.nav.updateFrameProjection(projection());}
+ if(boundary==='access')f.nav.updateFrameProjection({...projection(),localAssetAccess:'confirmation-required'});
+ if(boundary==='revoke'){f.nav.invalidate('source-revoked');f.nav.updateFrameProjection(projection());}
+ open('P1');await tick();assert.equal(calls.at(-1).search.query,'');assert.equal(calls.at(-1).search.offset,0);
+});
+test('horizon follows the visible sixth row over the old route and restores its relative top',async t=>{
+ const calls=[],dto=projection();
+ dto.current={nativeUrl:'https://chatgpt.com/c/P1_0',refId:'P1_0',projectId:'P1'};
+ const group=dto.groups.items[0];group.lists.current=page(Array.from({length:17},(_,i)=>({...row('P2_'+i),projectId:'P2',membership:'PROJECT'})),17,0,17);
+ const f=fixture('workspace',()=>null,async q=>{
+  calls.push(q);
+  const next=structuredClone(dto);next.viewSession.H=7;next.viewSession.policyRevision=1;next.segment=5;next.navigation.hasNewer=true;
+  f.nav.updateFrameProjection(next);return {ok:true};
+ });t.after(()=>f.nav.stop());
+ const make=f.doc.createElement;
+ f.doc.createElement=tag=>{
+  const item=make(tag),id=()=>item.getAttribute('data-ref-id');
+  item.closest=selector=>selector==='[data-theme-id]'&&id()?.startsWith('P2_')?{getAttribute:()=> 'P2'}:null;
+  item.getBoundingClientRect=()=>({top:id()==='P2_5'?(f.nav.view()?.segment===5?530:405)-(f.nav.roots()?.workspace?.scroller?.scrollTop??0):id()?-500:0,height:id()?36:0});
+  return item;
+ };
+ f.nav.updateFrameProjection(dto);f.button('工作空间设置').click();
+ f.nav.roots().workspace.scroller.scrollTop=346;
+ const select=f.pane().querySelector('select');select.value='7';select.onchange();await tick();
+ assert.equal(calls[0].anchorRefId,'P2_5');assert.equal(calls[0].anchorProjectId,'P2');
+ assert.deepEqual(calls[0].rowWindows,[{groupId:'P2',list:'current',rowLimit:17,rowOffset:0}]);
+ assert.equal(f.nav.view().segment,5);assert.equal(f.nav.roots().workspace.scroller.scrollTop,471);
+});
+
+for(const kind of ['search','workingSet'])test('four-grid entry returns to the overview after remount from '+kind,async t=>{
+ const calls=[],f=fixture('workspace',q=>{
+  calls.push(q);return q.search?searchReply(q.search,[row('fresh')],36):projection();
+ });t.after(()=>f.nav.stop());
+ f.nav.restoreFrameView({segment:0,scroll:345,sidebarScroll:0,oldOpen:['home:P1'],sidebarOpen:[],capacities:[],sidebarVisible:true});
+ const dto=kind==='search'?searchReply({query:'local',projectId:'P1',offset:24,limit:24},[row('hit')],36):workReply([row('hit')],36,24,24);
+ f.nav.updateFrameProjection(dto);
+ assert(f.pane().querySelector('[data-ref-id="hit"]'));
+ f.nav.enterReading(false);assert.equal(f.nav.workspaceEntered(),true);await tick();
+ assert.equal(calls.length,1);assert(!calls[0].search&&!calls[0].workingSet);
+ assert.equal(f.pane().querySelector('input'),null);assert.equal(f.nav.view().worksetOpen,false);
+ assert(f.pane().querySelector('[data-ref-id="P1_old"]'));assert.equal(f.nav.roots().workspace.scroller.scrollTop,345);
+ if(kind==='search'){
+  f.nav.present({kind:'search-known',themeId:'P1'});await tick();
+  assert.deepEqual(calls.at(-1).search,{query:'local',projectId:'P1',offset:24,limit:24});
+  assert(f.pane().querySelector('[data-ref-id="fresh"]'));
+ }
+});
+
+test('density change preserves a visible row instead of the route covered by the sticky workspace header',t=>{
+ const f=fixture(),dto=projection(),make=f.doc.createElement;t.after(()=>f.nav.stop());
+ dto.current={nativeUrl:'https://chatgpt.com/c/P1_0',refId:'P1_0',projectId:'P1'};
+ dto.compactRows=true;
+ f.doc.createElement=tag=>{
+  const item=make(tag),set=item.setAttribute.bind(item);
+  item.setAttribute=(name,value)=>{
+   set(name,value);
+   if(name==='class'&&value==='workspace-core'){
+    const head=make('div');head.setAttribute('class','ws-header');head.getBoundingClientRect=()=>({top:0,height:66,bottom:66});item.prepend(head);
+   }
+  };
+  item.getBoundingClientRect=()=>{
+   const id=item.getAttribute('data-ref-id'),pane=f.nav.roots()?.workspace;
+   if(!id)return {top:0,height:0};
+   const top=id==='P1_0'?158:id==='P2_0'?(pane.n.dataset.vaiwlCompact==='false'?260:234):950;
+   return {top:top-pane.scroller.scrollTop,height:36};
+  };
+  return item;
+ };
+ f.nav.updateFrameProjection(dto);f.nav.roots().workspace.scroller.scrollTop=150;
+ f.nav.updateFrameProjection({...dto,compactRows:false});
+ assert.equal(f.nav.roots().workspace.scroller.scrollTop,176);
+ assert.equal(f.pane().querySelector('[data-ref-id="P2_0"]').getBoundingClientRect().top,84);
+});
+test('column reflow keeps the same visible conversation under the same top edge without changing focus',t=>{
+ const f=fixture();t.after(()=>f.nav.stop());f.nav.updateFrameProjection(projection());
+ const page=f.nav.roots().workspace.scroller,container=page.querySelector('.cards'),[first,second]=container.querySelectorAll('.card');
+ page.getBoundingClientRect=()=>({top:0,height:200});page.scrollTop=120;
+ first.getBoundingClientRect=()=>({height:120});second.getBoundingClientRect=()=>({height:180});
+ const target=second.querySelector('[data-ref-id="P1_0"]');
+ target.getBoundingClientRect=()=>({top:218+(parseInt(second.style.top,10)||0)-page.scrollTop,height:36});target.focus();
+ for(const width of [1000,320,1000]){
+  page.clientWidth=container.clientWidth=width;
+  for(const fn of f.doc.winHandlers.get('resize'))fn();
+  assert.equal(target.getBoundingClientRect().top,98);assert.equal(f.pane().activeElement,target);
+ }
+});

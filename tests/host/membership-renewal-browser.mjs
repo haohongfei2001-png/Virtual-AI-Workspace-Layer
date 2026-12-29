@@ -66,10 +66,12 @@ try{
   const expected=['broken-idref','conflicting-container','hidden-witness'].includes(test)?[]:['hidden-peer','long-peer','title-guard','scroll-away'].includes(test)?['PROJECT-C']:['PROJECT-B','PROJECT-C'];
   results.push({test,result,expected,ok:result.ordinaryReachable&&result.forbidden===0&&JSON.stringify(result.members)===JSON.stringify(expected)&&(test!=='late-proof'||!result.initial.length)});
  }
- for(const test of ['closed-workspace','cloned-shell','cloned-exit','visible-shell','open-switch','wrong-position','extra-sibling','sidebar','no-linked-row']){
+ for(const test of ['wrapped','wrapped-extra','wrapped-interactive','wrapped-cloned','wrapped-nested','wrapped-stale','closed-workspace','cloned-shell','cloned-exit','visible-shell','open-switch','wrong-position','extra-sibling','sidebar','no-linked-row']){
   const result=await page.evaluate(({test,body})=>{
    history.replaceState({},'','/g/'+P+'/project');document.body.innerHTML=body;
    const panel=document.getElementById('project-panel');
+   const holder=document.createElement('div');
+   if(test.startsWith('wrapped')){panel.replaceWith(holder);holder.append(panel);}
    const shell=document.createElement('section'),exit=document.createElement('div');
    shell.dataset.vaOwned=exit.dataset.vaOwned='va_test';shell.id='va_test_workspace';exit.id=shell.id+'_exit';
    shell.style.display='none';exit.setAttribute('popover','manual');exit.style.cssText='width:0;height:0;padding:0;border:0';
@@ -77,6 +79,11 @@ try{
    document.body.append(exit);panel.before(shell);
    const d=start(observed,node=>node===shell||node===exit);
    const first=d.scan();
+   if(test==='wrapped-extra')holder.prepend(document.createElement('button'));
+   if(test==='wrapped-interactive')holder.tabIndex=0;
+   if(test==='wrapped-cloned')shell.replaceWith(shell.cloneNode(true));
+   if(test==='wrapped-nested'){const extra=document.createElement('div');holder.replaceWith(extra);extra.append(holder);}
+   if(test==='wrapped-stale')panel.setAttribute('aria-labelledby','unrelated');
    if(test==='cloned-shell')shell.replaceWith(shell.cloneNode(true));
    if(test==='cloned-exit')exit.replaceWith(exit.cloneNode(true));
    if(test==='visible-shell')shell.style.display='block';
@@ -88,7 +95,7 @@ try{
    const final=d.scan();d.stop();
    return {initial:first.members,members:final.members,ordinaryReachable:final.ids.includes(C)};
   },{test,body:observedProjectHTML(P,C)});
-  const positive=['PROJECT-B','PROJECT-C'],expected=test==='closed-workspace'?positive:[];
+  const positive=['PROJECT-B','PROJECT-C'],expected=['closed-workspace','wrapped'].includes(test)?positive:[];
   results.push({test,result,expected,ok:result.ordinaryReachable&&JSON.stringify(result.initial)===JSON.stringify(positive)&&JSON.stringify(result.members)===JSON.stringify(expected)});
  }
  // The new pane has neither a project link nor the old conversation key.
