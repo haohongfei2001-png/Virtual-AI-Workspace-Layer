@@ -1,5 +1,7 @@
 # Free与Pro验收矩阵：同一计划的退出条件
 
+现行视觉与交互验收采用[2026-12-29 原件](../../design/approved/2026-12-29/)和[审美规范](../../AESTHETIC_CENTER.md)。原 FR、旅程、证据分级及历史结论保持。v2.7 的基准文件校验及旧截图配对只证明原有约束。正式候选须另以本版为准完成外观和交互对照，缺项待验。
+
 2026-10-22用户正式采纳[PR16体验裁决](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/16#issuecomment-6335005042)：本人Mac Chrome主用Workspace的近期真实P/C、正确归属、自然新聊天更新、可信最近活动、原生搜索/输入/返回、普通刷新休眠恢复、隔离和成熟v2.7均为个人交付必需。全账户严格历史完整性、逐消息本人作者/ACK/原始时间完整审计取消为默认产品前提，不转为发布欠账。81个ID、子场景和历史结果保留；①个人必需、②发布前完善、③后续优化、④取消/简化的逐ID适用范围见原离线验收§4，延期不改PASS。10k/100k及全库密度自动H为③/DEFERRED，原阈值不变；保留默认30天和已有手动切换。个人切片不冒领旧完整旅程、FREE-ACCEPTED或RELEASE-READY。
 
 本文件正式采用[VA-HOST/1.1 FINAL完整工程规格](../specs/chatgpt-host/VAIWL_CHATGPT_HOST_SPEC.md)、[类型合同](../specs/chatgpt-host/VAIWL_HOST_CONTRACTS.d.ts)和[81项完整离线验收](../specs/chatgpt-host/VAIWL_OFFLINE_ACCEPTANCE.md)。原FR-01–15、PR-01–07与81个Host case ID均保留。唯一执行路线仍为[DEVELOPMENT_PLAN](../DEVELOPMENT_PLAN.md)；本页定义退出与逐项任务映射，附件保存全部场景、预期、失败判据和自动化细则，不建立第二套测试要求或开发路线。
@@ -14,7 +16,7 @@ P0/P1/P2保留技术严重度；本人退出按81①适用子行为和原J1–J4
 
 正常profile的正向分母由独立oracle事先固定：该旅程实际暴露且在支持范围内、有充分可取得证据的对象/成员/动作。页面只加载25/1000项，分母为25且必须全部可达，不伪称已发现1000；未加载余项仍保留原生搜索/目录通路。IDless初态允许可点击候选，取得exactID后终态必须提升；带合格身份/NONE/消息元数据的样本不能一律拒绝或undated。
 
-完整Free profile必须闭合principal/context、P/C身份、普通NONE、可信最近活动、原生导航/新建/搜索、完整v2.7与无损退出。FAULT故障族可以按预定规则降级；不得在实现后把正常LEGACY/MODERN/PARTIAL族改成unsupported迎合结果。大面积UNKNOWN/NATIVE_ONLY、核心来源缺失、持续误放或用户周期性手工补文件不能成为完整Free的“合法不适用”。
+完整Free profile必须闭合principal/context、P/C身份、普通NONE、可信最近活动、原生导航/新建/搜索、完整权威设计与无损退出。FAULT故障族可以按预定规则降级；不得在实现后把正常LEGACY/MODERN/PARTIAL族改成unsupported迎合结果。大面积UNKNOWN/NATIVE_ONLY、核心来源缺失、持续误放或用户周期性手工补文件不能成为完整Free的“合法不适用”。
 
 ## 2. Free的15组验收
 
@@ -34,7 +36,7 @@ P0/P1/P2保留技术严重度；本人退出按81①适用子行为和原J1–J4
 | FR-12 | B5.F、B4.F | 同库v2历史与当前v3/下一codec、Pro资产、root/log/桶损坏、配额、撤权前中后、版本混用；native+continuation/admission同CAS与evidence幂等续写；不清库、不复活source/grant/native动作 | L/D/S |
 | FR-13 | R0-03、C2、B1.F | P内＋、全站新聊、新Project原生入口目的地正确；无ID控件可操作/提升；同步计划与一次dispatch；点击≠创建成功，取消不造卡，不自动补跳/发消息/同名重试/虚拟移动 | S+G |
 | FR-14 | F1.F、C1/C4、B4/B5 | 本人实际数据规模输入/搜索/展开/返回流畅①；保留120/604和1k/10k/100k、多NONE/mixed/单大P/长中文/多tab/4x/弱设备原指标，其中规模压力③/DEFERRED；末尾可达、原名/成员/活动增量不阻塞原生输入；复用staged loader/elapsed deadline/foreground，不两frame复制100k | S；真实环境性能另G/U |
-| FR-15 | C6、F3/F4、G1兼容 | 零AI/无会员依赖完整日常；v2.7三列/5+12/连续侧栏/左旧项/唯一阅读返回/原名、历史/校正、工作集/片段/恢复、本人已启用PAIA共存①（完整扩展矩阵②/③）；Free↔Pro资产保持，不用残缺安全弹板代替 | G/U，包复现与对应L/D/S |
+| FR-15 | C6、F3/F4、G1兼容 | 零AI/无会员依赖完整日常；[权威设计](../../design/approved/2026-12-29/)自适应一至三列/5+12/原生导航与阅读联动/旧聊天上下展开收起/标题菜单与设置/唯一阅读返回/原名、历史/校正、工作集/片段/恢复、本人已启用PAIA共存①（完整扩展矩阵②/③）；Free↔Pro资产保持，不用残缺安全弹板代替 | G/U，包复现与对应L/D/S |
 
 旧50/50、100k和历史MV3数字不直接填入本表的新Host能力。G旧样本不足先验证算法，但离线改时钟不能冒充真实60天；缺另一原生客户端不能把本机重发算跨端。物理IME/实际PAIA不得用占位或假事件升级。
 
@@ -134,7 +136,7 @@ J1空缓存：真实本地固定认证读取/解析→当前context→两个同�
 
 J2活动：旧C失败发送→成功ACK无原始time→跨校准due及worker重启→持久provisional锚保持原起点→后来原始time复验不重复；共享他人/旧branch反例保留。
 
-J3界面：工作区与连续侧栏同时运行→原生model/files/权限→input/contenteditable草稿→Back/Forward→200%→历史旧项→片段→原生搜索；批准v2.7外观与行为完整。
+J3界面：工作区与连续侧栏同时运行→原生model/files/权限→input/contenteditable草稿→Back/Forward→200%→历史旧项→片段→原生搜索；按[同屏对照](../../AESTHETIC_CENTER.md#同屏对照)核对本版实装，包含旧聊天原位展开与收起、工作空间菜单和设置弹窗。
 
 J4恢复：多tab账户/context切换→native/evidence提交间退出→schema准备/恢复→实际disable/uninstall→ChatGPT原生继续，逐阶段检查privateProjection/nativeOperable/人工资产。
 
@@ -158,7 +160,7 @@ workspace/sidebar共享索引、现有目录/staged HEADER、同scope foreground
 
 ## 6. 固定G/U退出与分级结论
 
-本人日用执行原J1–J4个人切片；以下主规格§11全量清单按81适用层分为①/②/③，不全作为本人前置、不重新开展全面研究：principal主备读取及A/B切换；个人/组织/context同URL与多tab关联；同名/IDless→exact及改名；普通/P/customGPT/共享的NONE语义；本人ACK/失败/重开/编辑/branch/time精度；真实60天旧样本和另一原生客户端一次活动自然再发现；实际CSP、原生功能与v2.7、PAIA、物理IME。
+本人日用执行原J1–J4个人切片；以下主规格§11全量清单按81适用层分为①/②/③，不全作为本人前置、不重新开展全面研究：principal主备读取及A/B切换；个人/组织/context同URL与多tab关联；同名/IDless→exact及改名；普通/P/customGPT/共享的NONE语义；本人ACK/失败/重开/编辑/branch/time精度；真实60天旧样本和另一原生客户端一次活动自然再发现；实际CSP、原生功能与权威设计、PAIA、物理IME。
 
 真实账号/原生创建/发送/移动按AUTHORITY分别授权，使用任务级总预算，不换目录/Profile重置。没有实际条件逐项NOT_RUN；只读失败不扩大到认证材料抓取或全历史隐藏接口。G不通过只定向修对应provider/parser/mount和回归，不再生成第三套架构；核心能力无法满足则相应完整profile不得发布，原生访问和人工资产保持。
 

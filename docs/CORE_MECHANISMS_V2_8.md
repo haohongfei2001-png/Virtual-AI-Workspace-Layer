@@ -2,7 +2,7 @@
 
 2026-10-22用户正式采纳[PR16体验裁决](https://github.com/haohongfei2001-png/Virtual-AI-Workspace-Layer/pull/16#issuecomment-6335005042)：本人Mac Chrome主用Workspace的近期真实P/C、正确归属、自然新聊天更新、可信最近活动、原生搜索/输入/返回、普通刷新休眠恢复、隔离和成熟v2.7均为个人交付必需。全账户严格历史完整性、逐消息本人作者/ACK/原始时间完整审计取消为默认产品前提，不转为发布欠账。81个ID、子场景和历史结果保留；①个人必需、②发布前完善、③后续优化、④取消/简化的逐ID适用范围见原离线验收§4，延期不改PASS。10k/100k及全库密度自动H为③/DEFERRED，原阈值不变；保留默认30天和已有手动切换。个人切片不冒领旧完整旅程、FREE-ACCEPTED或RELEASE-READY。
 
-本文件仍是机制Canonical，Free-first/Pro-later和批准v2.7不变，执行只遵循[唯一计划](DEVELOPMENT_PLAN.md)。已正式采用[VA-HOST/1.1 FINAL](specs/chatgpt-host/VAIWL_CHATGPT_HOST_SPEC.md)作为生产宿主的具体机制附件；本次只同步已批准的IDless目标、持久观察锚、身份与声明式挂载修订，产品语义和时间策略按本页首段用户最新裁决修订，历史测试结果不改。历史设计/测试见[基线表](research/V28_BASELINE_AND_ACCEPTANCE.md)。
+本文件仍是机制Canonical，Free-first/Pro-later 不变，视觉与交互按[本版定稿](../design/approved/2026-12-29/)，执行只遵循[唯一计划](DEVELOPMENT_PLAN.md)。已正式采用[VA-HOST/1.1 FINAL](specs/chatgpt-host/VAIWL_CHATGPT_HOST_SPEC.md)作为生产宿主的具体机制附件；本次只同步已批准的IDless目标、持久观察锚、身份与声明式挂载修订，产品语义和时间策略按本页首段用户最新裁决修订，历史测试结果不改。历史设计/测试见[基线表](research/V28_BASELINE_AND_ACCEPTANCE.md)。
 
 ## 1. 三类对象不混淆
 
@@ -14,15 +14,15 @@ Free不读取旧虚拟主题成员来构造卡片，不从旧identities选择标
 
 无ID/href的实际原生Project按钮可由文档内LiveNativeHandle表示并让用户原生激活一次；renderKey不是nativeID。正常路由/加载metadata取得exactID后提升为正式P，不按名字/行号合并或重找重建节点。候选阶段不阻塞原生访问，也不能被永久当成完整映射；完整profile必须包含可靠身份、NONE和活动来源的正常成功闭环。
 
-## 2. 原生新建与不变的界面
+## 2. 原生新建与现行界面
 
-沿用批准v2.7的卡片/紧凑行、主页不整卡折叠、侧栏当前项目展开、用户控制侧栏、旧窗口左侧展开、右缘上下区间、阅读区一个无字四格返回。无常驻日期/来源/计数/“自动14天”标记；必要的原生账户/Project/权限提示不能删。四格返回不因header不足改为侧栏/rail重复入口。
+按[设计中心](../DESIGN_CENTER.md)保留紧凑项目卡、首页不整卡折叠、近期 5 行再加 12 行、阅读时按偏好展开当前项目及唯一无字四格返回。旧成员从「更早的聊天」向下展开、原位向上收起，区间控制收入工作空间标题菜单。默认总览无常驻日期、来源、计数或工具排。原生账户、项目、权限提示不可删。四格不因页头空间不足而在侧栏或轨道重复。
 
 Free项目“＋”进入已核验原生Project的新聊天入口；新Project打开原生创建流程，由用户决定/提交，核验真实结果后才出现卡片。没有真实ID的composer不是已保存聊天；当前空白会话可以临时可达但不制造发送。全站新聊和P内新聊目的地显式区分；无当前P内入口先P导航，用户继续原生流程，不后台多步创建。
 
 全站原生新聊天/搜索/模型/工具/附件/消息/IME/Canvas/语音/交互回复和未知入口保持原生所有权。关闭VAIWL不删除或撤销用户在原生完成的操作。自动代理建Project、改名、移动属于独立E，不是Free完成条件或订阅默认权限。
 
-生产采用同一个MountSurface下的manual workspace/sidebar surface及扩展origin UI frame，复用现有renderer和共享ViewSession/索引。只对经过证明的独立reading和纯history列表施加由`:popover-open`决定的最小CSS visibility/interactivity视图mask；不得写原生HTML inert/hidden/display、移动原生DOM或mask composer/模型/工具/文件/账户。声明式关闭释放对应mask，原生弹层优先，完整v2.7不降为小弹板。原生全历史/搜索/目录继续可达；实际disable/uninstall的敏感残留与原生可操作性分别验，不能仅凭可手关判通过。具体边界依1.1主规格§7，不另设挂载方案。
+生产采用同一个MountSurface下的manual workspace/sidebar surface及扩展origin UI frame，复用现有renderer和共享ViewSession/索引。只对经过证明的独立reading和纯history列表施加由`:popover-open`决定的最小CSS visibility/interactivity视图mask；不得写原生HTML inert/hidden/display、移动原生DOM或mask composer/模型/工具/文件/账户。声明式关闭释放对应mask，原生弹层优先，完整工作空间不降为小弹板。原生全历史/搜索/目录继续可达；实际disable/uninstall的敏感残留与原生可操作性分别验，不能仅凭可手关判通过。具体边界依1.1主规格§7，不另设挂载方案。
 
 ## 3. 活跃准确与不断档：两个层次，一套确定决策
 

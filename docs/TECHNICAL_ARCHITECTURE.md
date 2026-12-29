@@ -4,7 +4,7 @@
 
 本Canonical已正式采用[VA-HOST/1.1 FINAL完整工程规格](specs/chatgpt-host/VAIWL_CHATGPT_HOST_SPEC.md)、[类型合同](specs/chatgpt-host/VAIWL_HOST_CONTRACTS.d.ts)、[81项验收附件](specs/chatgpt-host/VAIWL_OFFLINE_ACCEPTANCE.md)和[Codex交接](specs/chatgpt-host/VAIWL_CODEX_HANDOFF.md)。唯一执行路线是[DEVELOPMENT_PLAN](DEVELOPMENT_PLAN.md)原A–G；本文件与附件不是另一份开发计划。四份原件保留其历史审查日期/基线/证据说明，当前实施必须继承最新Free分支代码，不回退到附件基线。
 
-本次文档整合不修改运行时、STATUS或工程证据，不把设计采用、原合成成绩或Web机制probe当作生产接入完成。Free/Pro范围、批准v2.7和安全权限继续按现行Canonical执行。
+本次文档整合不修改运行时、STATUS或工程证据，不把设计采用、原合成成绩或Web机制probe当作生产接入完成。Free/Pro 范围和安全权限继续按现行规范执行。视觉与交互须按[2026-12-29 定稿](../design/approved/2026-12-29/)高还原，原型只用于对照。
 
 ## 1. 同一扩展、同一数据库、两个展示出口
 
@@ -80,7 +80,7 @@ route只证明导航请求，当前消息需要body proof；多ID块分别关联
 
 H∈{7,14,30,60,90}、T/Z/ViewSession、人工锁照常；自动密度选择/驻留/冷却/撤销实现保留③、个人首版不以前述完整密度为前置，Free无AI依赖；不回投今天lastSend伪造历史密度，不复制五份100k集合。
 
-## 7. 完整v2.7挂载、原生导航和退出
+## 7. 完整工作空间挂载、原生导航和退出
 
 采用扩展origin静态UI frame承载缓存工作区与连续侧栏，同一MountSurface管理两个manual Popover，共享owner session/index和有界DTO。frame字体/主题从白名单token提供，不假设继承宿主，不读取私有字体资源。原render/styles/icons/5行+12/三列/历史/H/工作集/片段全部复用，不缩为安全但残缺弹板。
 
@@ -88,7 +88,7 @@ H∈{7,14,30,60,90}、T/Z/ViewSession、人工锁照常；自动密度选择/驻
 
 frame外、同popover树内保留声明式关闭button；manual本身不自动ESC/轻点外部，正常运行只处理owned UI层级ESC，不吞native/IME事件，无JS退路为可聚焦原生关闭控件。native dialog/menu/权限/Canvas优先，自有surface与mask一同suspend；不得只见隐藏role=menu就判打开，不把自己的第二surface当native层。自有mask/marker不触发body失效拆挂循环；派发被自己mask的native anchor前先解除mask再复核。
 
-侧栏覆盖安全纯history区域，native顶部新建/搜索/项目目录/其他入口与账户footer保持；frame外“显示原生列表”声明式关闭恢复未发现历史通路。它不是第二个工作区返回。阅读区左上唯一四格返回按v2.7保持，不因header不足搬到侧栏/rail或增加重复按钮；正常profile必须完整成功，无安全位的故障profile才能退让。
+总览保留原生项目和最近聊天。阅读时按用户设置扩展项目导航，仅可在已确认安全的纯 history 区域呈现，native顶部新建/搜索/项目目录/其他入口与账户footer保持；frame外“显示原生列表”声明式关闭恢复未发现历史通路。它不是第二个工作区返回。阅读标题附近按[现行设计](../DESIGN_CENTER.md)保持唯一四格返回，不因header不足搬到侧栏/rail或增加重复按钮；正常profile必须完整成功，无安全位的故障profile才能退让。
 
 UiDocumentGrant通过静态UI runtime与owner iframe.contentWindow的双通道一次配对，加Chrome parent/ui document/frame、mount、scope/lease检查；key只是关联。WAR仅静态壳和必需assets，无数据/备份/token；私人投影不进page postMessage。CSP失败不改宿主CSP、不用page ShadowDOM泄露缓存兜底。
 
@@ -112,7 +112,7 @@ Free↔Pro、升级/降级、备份/恢复保持人工title/aliases/placement/lo
 
 ## 9. 验收、发布边界和既有目标
 
-原81项、16项修订和J1–J4均已纳入唯一计划原任务；逐项FR/任务映射见FREE_PRO_ACCEPTANCE。正常支持族必须满足主体/context、P/C/NONE、可信最近活动、原生导航/新建/搜索、完整v2.7及退出；故障族预先规定降级，不得实现后改oracle迎合全部拒绝。
+原81项、16项修订和J1–J4均已纳入唯一计划原任务；逐项FR/任务映射见FREE_PRO_ACCEPTANCE。正常支持族必须满足主体/context、P/C/NONE、可信最近活动、原生导航/新建/搜索、完整工作空间及退出；故障族预先规定降级，不得实现后改oracle迎合全部拒绝。
 
 L/D/S/G/U严格分账；独立oracle、关键变异、真实Chrome MV3/IDB/父子frame/网络计数与旧回归共同验收。真实current-context、时间/作者/ACK、IDless→exact、NONE、旧样本/跨端、CSP/原生功能、PAIA/物理IME仍保留在主规格§11清单；本人只以①及主用连续路径为前提，其他按②/③，不要求逐消息审计才能排序，不再全面研究或重构产品。
 

@@ -1,5 +1,11 @@
 # VAIWL：权威、权限与文档职责
 
+## 2026-12-29 设计裁定
+
+所有者明确批准[本版四份原件](../design/approved/2026-12-29/)为 VAIWL 现行权威设计，正式扩展须按此高还原。界面构成、尺寸、交互与工具位置如与 v2.7、旧计划、历史测试或当前实现冲突，以本次定稿为准。未被修改的功能、归属、原生所有权、安全、恢复与性能要求继续有效。旧版原件和历史结论完整保留。
+
+本次范围仅为设计入库、规范与验收依据同步。扩展实现、真实账户验证、候选验收和发行均未由本次裁定完成或授权。
+
 ## 2026-12-29 追加只读复验，已结束
 
 所有者本轮另行允许在已登录的 Edge 临时加载候选。限一个测试窗口，只读验证项目卡片、长聊天往返与刷新。未导出私人标题或正文，未发消息、修改项目或删除记录。已撤下临时副本，恢复开发者模式并关闭本次测试窗口。结果见[状态](STATUS.md)。不延续为日用安装、发送、合并或发布授权。
@@ -92,13 +98,13 @@ Codex 只负责必要的原 Mac 备份、同 ID 更新、真实网页最小结�
 
 Free-first / Pro-later已经批准。Free使用真实ChatGPT Project稳定ID/原名与Conversation，确认NONE与UNKNOWN分开，原生历史/搜索/新建/输入/消息/工具保持；活跃和渐进历史、默认30/手动H、工作集/片段、持久恢复属于Free；全库密度auto H后置③。Pro保留虚拟组织/派生标题/Series/拆合/人工约束及端云模型目标，旧人工作品受保护，不提前开发Pro AI或收费。
 
-用户已正式批准将 **VA-HOST/1.1 FINAL** 四份完整文件固化到 `docs/specs/chatgpt-host/`，并整合进现有开发体系：主规格、类型合同、81项验收、Codex交接全部为正式技术附件，16项安全修订保持，81项编号/历史不删；当前产品适用性以本页首段裁决为准。唯一执行路线仍为[DEVELOPMENT_PLAN](DEVELOPMENT_PLAN.md)原A–G，不建立第二套Host计划，不改变批准v2.7。
+用户已正式批准将 **VA-HOST/1.1 FINAL** 四份完整文件固化到 `docs/specs/chatgpt-host/`，并整合进现有开发体系：主规格、类型合同、81项验收、Codex交接全部为正式技术附件，16项安全修订保持，81项编号/历史不删；当前产品适用性以本页首段裁决为准。唯一执行路线仍为[DEVELOPMENT_PLAN](DEVELOPMENT_PLAN.md)原A–G，不建立第二套Host计划。现行设计按本页 2026-12-29 设计裁定执行。
 
 附件内日期/审查head/“本轮未提交”等文字属于其原形成记录，不是当前状态和权限；本次采纳后Codex直接从仓库读取，不再要求用户下载、上传或重述。当前HEAD/本地未提交成果优先于附件历史基线，不得回退或重复开发后续已完成的模块。
 
 ## 2. 权威顺序与职责
 
-用户最新明确决定与授权在首位，随后为本AUTHORITY及安全边界。CORE_MECHANISMS_V2_8定义产品机制，FREE_PRO_PRODUCT_SCOPE定义分级，INTERACTION_SPEC/批准v2.7定义产品行为；TECHNICAL_ARCHITECTURE、DATA_MODEL、PRIVACY_SAFETY_RECOVERY和VA-HOST/1.1完整附件定义生产实现合同；FREE_PRO_ACCEPTANCE定义原FR/PR退出与81项对应；唯一DEVELOPMENT_PLAN定义任务、依赖、优先级和owner；STATUS和工程证据只记录实施者实际结果。
+用户最新明确决定与授权在首位，随后为本AUTHORITY及安全边界。CORE_MECHANISMS_V2_8定义产品机制，FREE_PRO_PRODUCT_SCOPE定义分级，INTERACTION_SPEC 与[设计中心](../DESIGN_CENTER.md)定义产品行为，[权威定稿](../design/approved/2026-12-29/)和[审美规范](../AESTHETIC_CENTER.md)定义呈现及还原验收；TECHNICAL_ARCHITECTURE、DATA_MODEL、PRIVACY_SAFETY_RECOVERY和VA-HOST/1.1完整附件定义生产实现合同；FREE_PRO_ACCEPTANCE定义原FR/PR退出与81项对应；唯一DEVELOPMENT_PLAN定义任务、依赖、优先级和owner；STATUS和工程证据只记录实施者实际结果。
 
 1.1已撤回的旧Host选择不再是可并行选项：不使用auto Popover作主工作区，不以纯不透明覆盖忽略焦点穿透，不把header不足变为侧栏/rail重复返回，不令已ACK活动因短期校准due消失。按1.1允许的限定声明式CSS view mask不等于允许HTML inert残留、重建原生聊天或通配修改宿主。
 
@@ -122,7 +128,7 @@ Free原生ID必须确证，IDless真实控件只用临时句柄并通过用户�
 
 原始UserSendEvent、短期hint、durable本地ACK观察锚、原生最近活动和ActivityDecision分别处理。合格的同域原生近期顺序可供无日期排序；经核验语义/单位的对象更新时间可供provisional最近活动。二者不写本人sentAt、actorVerified或成功ACK；首次观察只建baseline，重复打开/轮询/置顶/筛选/虚拟滚动不续活动起点。严格UserSendEvent与ACK锚原义保留，UNKNOWN不作NONE，未见不删除，原生搜索始终可达。观察锚始终provisional且无sentAt/serverTime，校准due不删除已ACK活动，误配可撤销；重复不续起点。grant、freshness、revocation、库存/成员/时间覆盖不混用。
 
-原生操作只委托真实入口，预计划并一次派发，未知结果不自动补跳或重发；无原生入口且有未保存风险/风险未知时不整页卸载。原生消息/composer/model/tool/file/菜单/运行态不复制，草稿不持久化。manual双surface仅可对独立reading/纯history施加浏览器开闭驱动的限定CSS，禁止HTML inert/hidden/display和原生handler改写；唯一阅读四格返回和完整v2.7保持。
+原生操作只委托真实入口，预计划并一次派发，未知结果不自动补跳或重发；无原生入口且有未保存风险/风险未知时不整页卸载。原生消息/composer/model/tool/file/菜单/运行态不复制，草稿不持久化。manual双surface仅可对独立reading/纯history施加浏览器开闭驱动的限定CSS，禁止HTML inert/hidden/display和原生handler改写；唯一阅读四格返回和完整工作空间保持。
 
 同库CAS/inverse/分片/恢复/备份/旧reader/容量护栏保留。native delta与有界continuation/admission同事务，evidence幂等补观察但不重放原生动作或旧授权；恢复不提升synthetic来源、不丢Pro人工作品。任何核心缺口不以大面积UNKNOWN/NATIVE_ONLY、不适用或手工文件维护来充完整Free。
 

@@ -4,6 +4,10 @@ Free-first / Pro-later 已确定。Free将真实ChatGPT Project及其原名/实�
 
 Pro在Free之后保留AI虚拟归类/命名、Series、拆合和人工纠错等完整路线，不改原生归属，关闭后仍能回到原始Free。两个产品共用事实、数据和组件，不是两个聊天客户端。
 
+## 权威设计
+
+正式扩展按 [2026-12-29 定稿](design/approved/2026-12-29/)高还原。先看[设计中心](DESIGN_CENTER.md)与[审美规范](AESTHETIC_CENTER.md)，再用原件对照实际扩展。当前实现进度另见[状态记录](docs/STATUS.md)。
+
 ## 开发与验收
 
 [开发中心](DEVELOPMENT_CENTER.md)统筹[设计](DESIGN_CENTER.md)、[审美](AESTHETIC_CENTER.md)、[性能与体验](PERFORMANCE_CENTER.md)、[问题](ISSUE_CENTER.md)和[任务](TASK_CENTER.md)。按开发中心说明安装工具后，执行 `node tools/check-product.mjs` 可构建、复验同一候选，并取得隔离报告。保留构建时追加 `--output 新目录`，可加载的文件夹为其中的 `extension/`。
@@ -15,7 +19,7 @@ Pro在Free之后保留AI虚拟归类/命名、Series、拆合和人工纠错等�
 - [核心机制](docs/CORE_MECHANISMS_V2_8.md)、[功能分级](docs/FREE_PRO_PRODUCT_SCOPE.md)、[交互](docs/INTERACTION_SPEC.md)。
 - [数据模型/迁移](docs/DATA_MODEL.md)、[技术架构](docs/TECHNICAL_ARCHITECTURE.md)、[安全/恢复](docs/PRIVACY_SAFETY_RECOVERY.md)。
 - [Free/Pro验收矩阵](docs/research/FREE_PRO_ACCEPTANCE.md)、[基线与旧任务映射](docs/research/V28_BASELINE_AND_ACCEPTANCE.md)、[文档检查](docs/research/V28_DOCUMENT_VALIDATION.md)。
-- [Pro算法与质量](docs/AI_NAMING_EVALUATION.md)仅后续；[原v2.7原型](design/approved/v2.7/)只作批准视觉与历史证据。
+- [Pro算法与质量](docs/AI_NAMING_EVALUATION.md)仅后续；[原 v2.7 原型](design/approved/v2.7/)仅供历史追溯。
 
 ## 当前交付状态
 
