@@ -106,7 +106,7 @@ function controlSnapshot({protectedRegions,document:doc,isOwnedSurface}) {
 
 // These native layout coordinates supply the conditional flow rules/baseline.
 // Read them only in the restored native layout, never by disabling live CSS.
-const layoutCoordinates = ({root,header,composer,headerInside,nativeControls=[]}) => {
+const layoutCoordinates = ({root,header,composer,headerInside,nativeControls=[],kind,focusViewport,reading}) => {
  const box=rect(root),head=rect(header),form=rect(composer);
  if(!positive(box)||!positive(head)||!positive(form))return null;
  // Keep native controls that protrude above their composer in its flow track.
@@ -118,11 +118,41 @@ const layoutCoordinates = ({root,header,composer,headerInside,nativeControls=[]}
   composerClearance=Math.max(composerClearance,Math.ceil(form.y-control.y));
  }
  if(!Number.isFinite(composerClearance)||composerClearance>root.ownerDocument.defaultView.innerHeight)return null;
- return {composerClearance,composerWidth:form.width,top:Math.max(0,headerInside?box.y:head.y+head.height,box.y),rootTop:box.y,rootLeft:box.x,rootPosition:root.ownerDocument.defaultView.getComputedStyle(root).position};
+ // Rule text must be reproducible from the closed baseline alone. A draft
+ // can grow, shrink or change the footer while reading. Never rebuild the
+ // previous rule with today's dimensions during a new layout proof.
+ const win=root.ownerDocument.defaultView,rootPosition=win.getComputedStyle(root).position;
+ const top=Math.max(0,headerInside?box.y:head.y+head.height,box.y),rootTop=box.y;
+ let threadInset=null,threadUsed=null;
+ // The pane's outer footer already owns the bottom safe area and the
+ // inner form owns its max-width. Adding the old inset here moves the
+ // native editor twice when switching between reading and the workspace.
+ const paneThread=!!(kind==='conversation'&&root.matches('[data-app-action-timeline-scroll]')&&
+  root.closest('[data-app-shell-main-pane]')&&composer.parentElement===root&&
+  composer.matches('div:has(> [data-thread-scroll-footer]:only-child)')&&
+  (composer.querySelector('form[data-chatgpt-composer][data-composer-placement="thread"]')||
+   // The thread-find footer uses a separate form marker. Its native backdrop
+   // already positions the editor and jump button. Keep that same scrollport.
+   root.hasAttribute('data-thread-reading')&&composer.querySelectorAll('form').length===1&&
+   composer.querySelector('[data-thread-composer-backdrop] form[data-thread-find-composer][data-composer-placement="thread"]')));
+ if(paneThread&&focusViewport===root&&reading.parentElement===root&&
+    rootPosition==='static'&&win.getComputedStyle(composer).position==='absolute'){
+  const pad=parseFloat(win.getComputedStyle(root).paddingTop);
+  const head=Math.ceil(top-rootTop),footer=Math.ceil(form.height);
+  if(Number.isFinite(pad)&&pad>=head&&pad<=head+96&&footer>0){
+   const reserved=Math.max(composerClearance,56)+8;
+   threadInset=head-pad;threadUsed=head+footer+reserved;
+  }
+ }
+ return {composerClearance,composerWidth:form.width,top,rootTop,rootLeft:box.x,rootPosition,paneThread,threadInset,threadUsed};
 };
 
 export function isSameNativeLayout(plan) {
  try {
+  // The native title, tabs and editor can reflow while every control,
+  // attribute and the viewport itself stay the same. Measure the space
+  // available at the original top, without moving the user's scrollport.
+  if(plan.panelSlot&&plan.root.scrollTop===0&&projectPanelHeight(plan.root,plan.reading,plan.document)!==plan.panelSlot.height)return false;
   const current=controlSnapshot(plan);
   const next=current&&layoutCoordinates({...plan,nativeControls:current});
   return !!next&&Object.keys(next).every(key=>next[key]===plan[key])&&!!current&&current.length===plan.nativeControls.length&&current.every((value,i)=>value.node===plan.nativeControls[i].node&&value.parent===plan.nativeControls[i].parent&&sameControlRegions(plan.nativeControls[i].regions,value.regions)&&value.visible===plan.nativeControls[i].visible&&value.nativeInvisible===plan.nativeControls[i].nativeInvisible&&value.nativeClipped===plan.nativeControls[i].nativeClipped);
@@ -141,11 +171,15 @@ function projectPanelSlot(inspection,doc) {
  const tab=selected?.length===1?selected[0]:null;
  const proof={parent:reading.parentElement,port,tab,tabs,tabId:tab?.id,panelId:reading.id,chatsCurrent:flow.chatsCurrent};
  if(!panelPairCurrent(proof,reading,doc))return null;
+ const height=projectPanelHeight(port,reading,doc);
+ return height!==null&&port.scrollTop===0?{...proof,height}:null;
+}
+
+function projectPanelHeight(port,reading,doc){
  const win=doc.defaultView,b=port.getBoundingClientRect(),r=reading.getBoundingClientRect();
  const bottom=Math.min(win.innerHeight,b.top+port.clientTop+port.clientHeight);
  const height=Math.floor(bottom-r.top)-16;
- if(!Number.isFinite(height)||height<96||r.width<160||r.top<0||port.scrollTop!==0)return null;
- return {...proof,height};
+ return Number.isFinite(height)&&height>=96&&r.width>=160&&r.top>=0?height:null;
 }
 
 function panelPairCurrent(a,reading,doc){
@@ -324,7 +358,7 @@ export function captureNativeBaseline({document:doc,inspection,isOwnedSurface=()
   const nativeControls=controlSnapshot({protectedRegions,document:doc,isOwnedSurface});
   evidence.phase='controls';if(!nativeControls)return refuse('native-flow-protected-controls','protected-controls',root);
   if(paneSlot)for(const item of nativeControls)if(item.visible)item.modeHit=nativeModeHit(doc,paneSlot.footer,item.node);
-  const coordinates=layoutCoordinates({root,header,composer,headerInside,nativeControls});
+  const coordinates=layoutCoordinates({root,header,composer,headerInside,nativeControls,kind,focusViewport,reading});
   evidence.phase='geometry';if(!coordinates)return refuse('native-flow-geometry','geometry',root);
   const readingChain=[];for(let node=reading;node&&node!==doc.documentElement;node=node.parentElement){if(readingChain.length>=64)return refuse('native-flow-regions','reading-chain',node);readingChain.push({node,parent:node.parentElement});}
   evidence.phase='complete';evidence.detail='accepted';evidence.node=null;diagnose('none');
@@ -415,31 +449,13 @@ ${active} #${workspaceId}{display:flex!important;visibility:visible!important;gr
 `;
  }
  const workspaceRow=plan.flowOrder.indexOf(plan.reading)+1,composerRow=plan.flowOrder.indexOf(plan.composer)+1;
- // The pane's outer footer already owns the bottom safe area and the
- // inner form owns its max-width. Adding the old inset here moves the
- // native editor twice when switching between reading and the workspace.
- const paneThread=plan.kind==='conversation'&&plan.root.matches('[data-app-action-timeline-scroll]')&&
-  plan.root.closest('[data-app-shell-main-pane]')&&plan.composer.parentElement===plan.root&&
-  plan.composer.matches('div:has(> [data-thread-scroll-footer]:only-child)')&&
-  (plan.composer.querySelector('form[data-chatgpt-composer][data-composer-placement="thread"]')||
-   // The thread-find footer uses a separate form marker. Its native backdrop
-   // already positions the editor and jump button. Keep that same scrollport.
-   plan.root.hasAttribute('data-thread-reading')&&plan.composer.querySelectorAll('form').length===1&&
-   plan.composer.querySelector('[data-thread-composer-backdrop] form[data-thread-find-composer][data-composer-placement="thread"]'));
- if(paneThread&&plan.focusViewport===plan.root&&plan.reading.parentElement===plan.root&&
-    plan.rootPosition==='static'&&plan.document.defaultView.getComputedStyle(plan.composer).position==='absolute'){
-  // Do not collapse a virtualized timeline. That changes its scroll range,
-  // can recycle the current message and toggles the native jump button.
-  // The sticky member takes exactly zero net block space in the same port.
-  const pad=parseFloat(plan.document.defaultView.getComputedStyle(plan.root).paddingTop);
-  const head=Math.ceil(plan.top-plan.rootTop),footer=Math.ceil(rect(plan.composer).height);
-  if(Number.isFinite(pad)&&pad>=head&&pad<=head+96&&footer>0){
-   const reserved=Math.max(plan.composerClearance,56)+8;
-   const used=head+footer+reserved;
-   return `${select('reading')}{visibility:hidden!important;interactivity:inert!important;pointer-events:none!important}
-${active} #${workspaceId}{display:flex!important;visibility:visible!important;position:sticky!important;inset:${head-pad}px auto auto auto!important;overflow-anchor:none!important;width:100%!important;min-height:0!important;height:calc(100dvh - ${used}px)!important;margin:${head-pad}px 0 calc(${used+pad-head}px - 100dvh)!important;contain:size!important}
+ // A zero-net-height sticky member preserves the native virtual timeline
+ // and its scroll range, including while the jump button appears.
+ const {paneThread,threadInset,threadUsed}=plan;
+ if(threadUsed!==null){
+  return `${select('reading')}{visibility:hidden!important;interactivity:inert!important;pointer-events:none!important}
+${active} #${workspaceId}{display:flex!important;visibility:visible!important;position:sticky!important;inset:${threadInset}px auto auto auto!important;overflow-anchor:none!important;width:100%!important;min-height:0!important;height:calc(100dvh - ${threadUsed}px)!important;margin:${threadInset}px 0 calc(${threadUsed-threadInset}px - 100dvh)!important;contain:size!important}
 `;
-  }
  }
  const footerWidth=gap=>paneThread?'100%':`min(calc(100% - ${gap}px),${plan.composerWidth}px)`;
  const rows=plan.flowOrder.map(node=>node===plan.reading?'minmax(96px,1fr)':'auto').join(' ');

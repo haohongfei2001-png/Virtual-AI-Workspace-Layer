@@ -12,6 +12,11 @@ import {materializePartitionedSidebar} from './fixtures/observed-host-replay.mjs
 import partition from './fixtures/observed-sidebar-project-details-20261026.json' with {type:'json'};
 import {createHistoricalNetworkGuard,historicalNetworkGuardArgs} from './historical-network-guard.mjs';
 import {observedProjectHTML} from './fixtures/observed-project.mjs';
+import {replayClicks,testPanelInput} from './panel-speed.mjs';
+import {findThread} from './fixtures/observed-thread.mjs';
+import {exerciseProjectThread,measureThreadControl} from './project-thread-journey.mjs';
+const journey=process.argv.includes('--thread');
+const pressure=process.argv.includes('--pressure');
 const P='g-p-11111111111111111111111111111111';
 const C='33333333-3333-4333-8333-333333333333';
 const report={status:'RUNNING',evidence:'PACKAGED_MV3_SYNTHETIC_HOST',realChatGPT:'NOT_RUN',checks:[]};
@@ -31,21 +36,29 @@ try{
  report.buildManifestHash=createHash('sha256').update(manifest).digest('hex');
  verifyHost(report.package.unpacked);
  const target=build.origin+'/g/'+P+'/project';
+ const article=build.origin+'/g/'+P+'/c/'+C;
  const headless=process.env.FREE_PANEL_HEADED!=='1';
  report.browserMode=headless?'HEADLESS':'HEADED';
  context=await chromium.launchPersistentContext(join(directory,'profile'),{headless,viewport:{width:1400,height:900},executablePath:process.env.FREE_CHROME_EXECUTABLE,ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging',...historicalNetworkGuardArgs(guard.config)]});
  report.browser=context.browser().version();await context.route('**/*',route=>{
   const request=route.request();
+  if(journey&&request.url()===article&&request.method()==='GET'&&request.resourceType()==='document')
+   return route.fulfill({contentType:'text/html',body:findThread});
   if(request.url()===target&&request.method()==='GET'&&request.resourceType()==='document')
-   return route.fulfill({contentType:'text/html',body:observedProjectHTML(P,C)});
+   return route.fulfill({contentType:'text/html',body:pressure?observedProjectHTML(P,C).replace('</style><main',`@media(max-width:720px){
+    aside{display:none!important}
+    [data-app-shell-main-content-layout],main[data-app-shell-main-surface]{left:0!important;width:100%!important}
+    [data-app-shell-main-titlebar]{margin-left:0!important;width:100%!important}
+   }</style><main`):observedProjectHTML(P,C)});
   return request.url().startsWith('chrome-extension://')?route.continue():route.abort();
  });
+ if(journey)report.threadReload={withoutExtension:await measureThreadControl(context,article)};
  const cdp=await context.browser().newBrowserCDPSession(),{id}=await cdp.send('Extensions.loadUnpacked',{path:report.package.unpacked});
  page=await context.newPage();report.browserErrors=[];page.on('pageerror',error=>report.browserErrors.push(error.message));
  verifyHost(report.package.unpacked);
- await page.addInitScript({content:'if(window===window.top)document.addEventListener("DOMContentLoaded",()=>{('+materializePartitionedSidebar.toString()+')('+JSON.stringify(partition.sidebarStructure.rows)+');},{once:true});'});
+ await page.addInitScript({content:'if(window===window.top&&location.pathname.endsWith("/project"))document.addEventListener("DOMContentLoaded",()=>{('+materializePartitionedSidebar.toString()+')('+JSON.stringify(partition.sidebarStructure.rows)+');},{once:true});'});
  await page.addInitScript(()=>{
-  if(window!==window.top)return;
+  if(window!==window.top||!location.pathname.endsWith('/project'))return;
   document.addEventListener('DOMContentLoaded',()=>{
    const panel=document.querySelector('#project-panel'),wrapper=document.createElement('div');
    wrapper.id='fixture-shell';wrapper.style.cssText='display:flex;flex-direction:column';
@@ -89,9 +102,12 @@ try{
  assert.equal(await page.locator('[data-va-flow-shell]').count(),0);
  assert(await page.locator('#project-panel').evaluate(n=>getComputedStyle(n).interactivity==='inert'));
  report.checks.push('unseamed-project-rendered');
+ const points=[];
+ if(pressure)points.push(await workspace.getByRole('button',{name:'返回原生阅读'}).boundingBox());
  await workspace.getByRole('button',{name:'返回原生阅读'}).click();
  await back.waitFor();await preserved();
  assert(await page.locator('#project-panel').isVisible());report.checks.push('native-panel-restored');
+ if(pressure)points.push(await back.boundingBox());
  await back.click();await workspace.waitFor();await preserved();
  assert(await original.evaluate(n=>n.isConnected&&n===document.querySelector('#fixture-shell iframe')));
  report.checks.push('return-with-same-frame');
@@ -101,14 +117,15 @@ try{
   // host networking, or user authentication. Never warm away a failed sample.
   const close=workspace.getByRole('button',{name:'返回原生阅读'});
   await page.evaluate(()=>{
-   window.turnSamples=[];
+   window.turnSamples=[];window.gestureIndex=0;
    document.addEventListener('click',event=>{
     if(!event.isTrusted)return;
     const name=event.target.closest('button')?.getAttribute('aria-label');
     if(!['返回工作空间','返回原生阅读'].includes(name))return;
-    const start=performance.now(),show=name==='返回工作空间';
-    let ready=false,firstFrame=null,firstHit=null;
+    const index=gestureIndex++,start=performance.now(),show=name==='返回工作空间';
+    let ready=false,firstFrame=null,firstHit=null,firstHitFrame=null,frames=0;
     const measure=()=>{
+     frames++;
      const board=document.querySelector('#fixture-shell > [data-va-owned][id$="_workspace"]');
      const n=show?board?.querySelector('iframe'):document.querySelector('button[aria-label="返回工作空间"]');
      const rect=n?.getBoundingClientRect();
@@ -117,8 +134,8 @@ try{
      const correct=!!rect&&rect.width>0&&rect.height>0&&n.contains(hit)&&
        document.querySelector('#project-panel').checkVisibility({checkVisibilityCSS:true})!==show;
      firstFrame??=now-start;
-     if(correct)firstHit??=now-start;
-     if(ready&&correct)turnSamples.push({show,ms:now-start,firstFrame,firstHit});
+     if(correct&&firstHitFrame===null){firstHit=now-start;firstHitFrame=frames;}
+     if(ready&&correct)turnSamples.push({index,at:start,show,ms:now-start,firstFrame,firstHit,firstHitFrame,frames});
      else if(now-start<3000){ready=correct;requestAnimationFrame(measure);}
     };
     requestAnimationFrame(measure);
@@ -137,7 +154,9 @@ try{
   report.response={};
   for(const show of [true,false]){
    const direction=samples.filter(v=>v.show===show);
-   report.scheduling[show?'workspace':'native']=direction.map(({firstFrame,firstHit,ms})=>({firstFrame,firstHit,ms}));
+   // Distinct callbacks may share a rounded timestamp. Count the first
+   // actual hit and both stable frames independently of clock resolution.
+   report.scheduling[show?'workspace':'native']=direction.map(({firstFrame,firstHit,ms,firstHitFrame,frames})=>({firstFrame,firstHit,ms,firstHitFrame,frames}));
    const values=direction.map(v=>v.ms);
    assert.equal(values.length,20);
    const sorted=[...values].sort((a,b)=>a-b);
@@ -145,6 +164,12 @@ try{
   }
   console.log(JSON.stringify(report.response));
   report.checks.push('twenty-trusted-round-trips');
+ }
+ if(pressure){
+  assert(process.argv.includes('--measure-return')&&points.every(p=>p&&p.width>0&&p.height>0));
+  report.cadenceSummary=await replayClicks({page,points,report,preserved,original});
+  await testPanelInput({page,workspace,back,original,preserved,report});
+  report.checks.push('paced-project-gestures','same-iframe-editing');
  }
  if(process.argv.includes('--sustained')){
   // Cross a full minute on the actual local package. The loopback
@@ -200,6 +225,10 @@ try{
  await page.locator('#fixture-shell').evaluate(n=>{n.tabIndex=0;});
  await workspace.waitFor({state:'hidden'});await preserved();report.checks.push('interactive-wrapper-rejected');
  await page.reload();await enter();
+ if(journey){
+  await exerciseProjectThread({page,workspace,article,report});
+  await enter();await preserved();
+ }
  await cdp.send('Extensions.uninstall',{id});
  await page.locator('#project-panel').waitFor();await preserved();
  await page.locator('#model').click();await page.waitForFunction(()=>modelClicks===1);

@@ -91,7 +91,7 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
  }
  return Object.freeze({
   backend:'document-flow',
-  async mount(context,inspection,{onSurrender=()=>{},onSidebarScroll=()=>{},onManagementChanged=()=>{}}={}){
+  async mount(context,inspection,{onSurrender=()=>{},onReadingFrame=null,onSidebarScroll=()=>{},onManagementChanged=()=>{}}={}){
    if(!win.CSS?.supports('interactivity','inert')||!win.CSS?.supports('selector(:has(*))')||!win.HTMLElement.prototype.showPopover)throw Error('unsupported-mount-surface');
    if(!context?.binding?.documentToken)throw Error('invalid-mount-inspection');
    let refusal='native-flow-check-failed';
@@ -128,6 +128,10 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
        if(role==='workspace'&&(e.newState==='closed'&&probe.ownClosing||e.newState==='open'&&probe.ownOpening))return;
        probe.cancelled=true;
       }
+      // The UA may render the closed state before delivering toggle. Only
+      // a genuine close of our manual switch arms the existing frame check.
+      // Reopening, a programmatic hide or a probe must never queue an entry.
+      if(role==='workspace')s.pendingReturn=e.type==='beforetoggle'&&e.isTrusted&&e.newState==='closed'&&!s.reason&&!probe;
       if(e.newState!=='closed'||e.type==='toggle'&&open(s))return;if(role==='workspace'){if(e.type==='beforetoggle')m.cancelInput?.();win.queueMicrotask(()=>restoreReading(m));}if(!s.reason)onSurrender({role,reason:role==='workspace'?'native-reading':'native-list',phase:e.type==='beforetoggle'?'closing':undefined});};
      exit.addEventListener('beforetoggle',closing);exit.addEventListener('toggle',closing);s.cleanup=()=>{exit.removeEventListener('beforetoggle',closing);exit.removeEventListener('toggle',closing);};
      doc.body.append(exit);
@@ -221,7 +225,17 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
     // and layout anchors. This catches CSSOM-only movement (no MO/RO event)
     // without scanning unknown native descendants or reinstating paint bans.
     const checkCritical=()=>{
-     criticalFrame=null;if(!mounts.has(id)||!open(workspace))return;
+     criticalFrame=null;if(!mounts.has(id))return;
+     if(!open(workspace)){
+      if(workspace.pendingReturn){
+       workspace.pendingReturn=false;
+       if(!workspace.reason&&!m.readingProbe&&intact(m,workspace)&&!nativeLayer()){
+        restoreReading(m);
+        onReadingFrame?.();
+       }
+      }
+      return;
+     }
      if(nativeLayer()){hide(m,null,'native-layer');onSurrender({reason:'native-layer'});}
      else if(!validateCriticalLayout(m.plan,{workspace:workspace.node,nativeControls:m.criticalControls??[],nativeShadowCandidates:m.criticalShadowCandidates??m.plan.nativeShadowCandidates})){hide(m,'workspace','workspace-geometry');onSurrender({role:'workspace',reason:'workspace-geometry'});}
      if(open(workspace))criticalFrame=win.requestAnimationFrame(checkCritical);
@@ -388,7 +402,16 @@ export function createFlowMountSurface({document:doc,createFrameURL,hasNativeLay
     probe.ruleText=rule.cssText;
     // Commit and prove retention before changing ancestry. A CSSOM write alone
     // can leave the OOPIF's old layout pending across the atomic move.
-    if(probe.viewport){if(!retainedProbeGeometry(workspace,probe)||!moveSlot(body,null))return null;probe.moved=true;}
+    if(probe.viewport){
+     if(!retainedProbeGeometry(workspace,probe))return null;
+     // In a project panel the native list and our slot are siblings. Only
+     // the list changes height, never an ancestor of the focused frame.
+     // Reparenting it even atomically can interrupt cross-process input.
+     if(!plan.panelSlot){
+      if(!moveSlot(body,null))return null;
+      probe.moved=true;
+     }
+    }
     if(probe.cancelled||!current())return null;
     if(states[0]){probe.ownClosing=true;workspace.exit.hidePopover();probe.ownClosing=false;}
     const readingCurrent=()=>!probe.cancelled&&current()&&!open(workspace)&&readingRuleCurrent(m,probe.ruleText)&&(!probe.viewport||readingProbeSurface(workspace.node))&&m.roles.every((s,i)=>i===0||open(s)===states[i])&&isNativeReadingCurrent(plan);

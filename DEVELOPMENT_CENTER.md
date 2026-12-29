@@ -25,6 +25,8 @@ node tools/check-product.mjs --output /tmp/vaiwl-candidate-1
 
 交付验收时用 `node tools/check-product.mjs --measure-return` 运行同一套检查并实测双向切换。任一方向 p95 未达到[性能目标](PERFORMANCE_CENTER.md#速度与稳定性)，即使功能检查全部通过，命令仍以失败退出。
 
+先按[高速连续操作](PERFORMANCE_CENTER.md#高速连续操作)复测首击、固定节奏往返、连续输入，再看同包项目卡片、长聊天和刷新。不得让计时器等到界面就绪才开始下一次操作。远程终端在 Mac 上可用 `zsh tools/check-product-mac.zsh` 在独立后台进程运行同一条 `--measure-return`，无需更改显示或系统电源设置。报告保留启动环境，终端直跑结果另列。
+
 提交推送时，现有 CI 在完整流程中追加 `node tools/check-product.mjs --core`，执行本批归属、滚动与候选包回归。完整流程保留原有单元、持久化、生命周期和旅程测试。单独运行一次快速检查不代表完整流程通过。
 
 候选包在项目页用同一个输入框分五段键入 144 个字符，首尾间隔至少 64 秒。逐段检查焦点、光标、原生草稿、框架身份，最后回到原生再进入。此项同时进入 `--core`。新增归属复验覆盖同一聊天在两个项目出现、普通地址排在项目前面、先见成员后见项目、跨批次地址变化。

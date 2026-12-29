@@ -175,26 +175,30 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    // Any intersecting/invalid box keeps the original per-text clipping proof.
    // Never include an unvisited or pruned subtree, cache across tasks, or carry
    // an unchecked batch into a successful result.
+   // A fixed gutter has no lateral relocation. A union entirely beside it
+   // is as conclusive as one above or below it. A header gap can still move
+   // across the entire band, so only its vertical exclusion is admissible.
+   const outsideGap=({x,y,width,height})=>Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(width)&&Number.isFinite(height)&&width>=0&&height>=0&&
+    (y>=r.y+r.height||y+height<=r.y||gutter&&(x>=r.x+r.width||x+width<=r.x));
    const textBatch=[];let batchNodes=0;
    const flushText=()=>{
     if(!textBatch.length)return true;
     range.setStart(textBatch[0],0);const last=textBatch.at(-1);range.setEnd(last,last.length);
-    const box=range.getBoundingClientRect(),{x,y,width,height}=box;
+    const box=range.getBoundingClientRect();
     if(!withinBudget()){stage='reading-paint-budget';return false;}
-    const outside=Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(width)&&Number.isFinite(height)&&width>=0&&height>=0&&(y>=r.y+r.height||y+height<=r.y);
-    if(!outside)for(const text of textBatch){
+    if(!outsideGap(box))for(const text of textBatch){
      range.selectNodeContents(text);
      for(const box of range.getClientRects()){if(!withinBudget()){stage='reading-paint-budget';return false;}if(paintBlocksGap(text,box)){stage='reading-paint-overlap';return false;}}
     }
     textBatch.length=0;batchNodes=0;return true;
    };
-   // A transcript often has thousands of adjacent, single-text inline
-   // leaves. A Range around whole siblings contains each selected element's
+   // A transcript often has many adjacent, single-text spans or
+   // paragraphs. A Range around whole siblings contains each selected element's
    // border boxes AND each text rectangle (CSSOM View). This avoids one
    // forced element geometry query per token. Never coalesce different
    // parents, descendants, generated paint, shadow hosts or partial leaves.
    // Keep the slow path for all intersecting or uncertain batches.
-   const simpleLeaf=n=>n?.localName==='span'&&!n.shadowRoot&&n.firstChild?.nodeType===3&&n.firstChild===n.lastChild;
+   const simpleLeaf=n=>(n?.localName==='span'||gutter&&n?.localName==='p')&&!n.shadowRoot&&n.firstChild?.nodeType===3&&n.firstChild===n.lastChild;
    const noGeneratedPaint=n=>{
     const before=win.getComputedStyle(n,'::before').content;
     if(before!=='none'&&before!=='normal')return false;
@@ -208,8 +212,7 @@ export function nativeReturnGapRect({document,header,slot,hitRoot,readingRoot=nu
    // check inside the transaction; no successful batch outlives this call.
    const outsideBand=(first,last)=>{
     range.setStartBefore(first);range.setEndAfter(last);
-    const {x,y,width,height}=range.getBoundingClientRect();
-    return Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(width)&&Number.isFinite(height)&&width>=0&&height>=0&&(y>=r.y+r.height||y+height<=r.y);
+    return outsideGap(range.getBoundingClientRect());
    };
    let detailedThrough=null,combineGroups=true;
    const skipTextLeaves=first=>{

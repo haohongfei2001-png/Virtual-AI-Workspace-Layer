@@ -67,6 +67,16 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     const {search,groups,entries,inventory,revision,workspaceRevision,evidenceRevision,viewRevision,...context}=value;
     return JSON.stringify(context);
   };
+  function confirmsOpenSearch(paint,dto){
+    // Opening search locally precedes the owner's acknowledgement. The
+    // initial search VIEW may still describe the workspace. Only its exact
+    // next-revision acknowledgement of this search can keep the same editor.
+    const previous=frameProjection.presentation,revision=previous?.revision;
+    return Number.isSafeInteger(revision)&&revision>=0&&Number.isSafeInteger(revision+1)&&
+      JSON.stringify(previous)===JSON.stringify({revision,intent:{kind:'show-workspace'}})&&
+      JSON.stringify(dto.presentation)===JSON.stringify({revision:revision+1,intent:{kind:'search-known',themeId:searchTheme}})&&
+      paint.context===searchContext({...dto,presentation:previous});
+  }
   function bindFrameGroups(dto){
     groups=frameGroups(dto).map(g=>({...g,current:g.lists.current.items,old:g.lists.old.items,unknown:g.lists.unknown.items}));index=null;
   }
@@ -81,7 +91,19 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     try{expected.release();}finally{finishInteraction();}
   }
   const owned=e=>e.composedPath().some(n=>n?.getAttribute?.('data-vaiwl-owned')===token);
-  const interacting=()=>nativeInteraction!==null||pointers.size>0||keys.size>0||composing||dragging;
+  // A browser can run a promise callback between beforeinput and its native
+  // edit. Treat this small gap as an interaction too. A cancelled insertion
+  // (including maxlength) may never emit input, so release at task end.
+  let searchEditTimer=null;
+  function protectSearchEdit(event){
+    if(!event.isTrusted||composing||searchEditTimer!==null||event.currentTarget!==frameSearchPaint?.input)return;
+    searchEditTimer=win.setTimeout(endSearchEdit,0);
+  }
+  function endSearchEdit(){
+    if(searchEditTimer===null)return;
+    win.clearTimeout(searchEditTimer);searchEditTimer=null;finishInteraction();
+  }
+  const interacting=()=>nativeInteraction!==null||searchEditTimer!==null||pointers.size>0||keys.size>0||composing||dragging;
   const clearUpdateTimer=()=>{if(updateTimer!==null){win.clearTimeout(updateTimer);updateTimer=null;}};
   let renderRevision=0,pendingOwnedFocus=null,requestedFocus=null,hiddenLayoutFrame=null;
   function cancelHiddenLayout(){if(hiddenLayoutFrame!==null)win.cancelAnimationFrame?.(hiddenLayoutFrame);hiddenLayoutFrame=null;}
@@ -149,7 +171,7 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     catch{if(timePolicyNotice===notice&&!stopped){notice.error=true;notice.busy=false;requestRender();}}
   }
   function finishInteraction(){if(!interacting()&&(pendingUpdate||pendingRender||pendingPresentation)&&updateTimer===null)updateTimer=win.setTimeout(flushUpdate,0);}
-  function resetInteraction(discard=false){endNativeInteraction();pointers.clear();keys.clear();composing=false;dragging=false;if(discard){pendingUpdate=null;pendingRender=false;pendingPresentation=null;clearUpdateTimer();}else finishInteraction();}
+  function resetInteraction(discard=false){endNativeInteraction();endSearchEdit();pointers.clear();keys.clear();composing=false;dragging=false;if(discard){pendingUpdate=null;pendingRender=false;pendingPresentation=null;clearUpdateTimer();}else finishInteraction();}
   const interactionHandlers={
     pointerdown:e=>{cancelOwnedFocus();if(owned(e)){releaseRestoredScroll();pointers.add(e.pointerId);}},
     wheel:e=>{cancelOwnedFocus();if(owned(e))releaseRestoredScroll();},
@@ -767,11 +789,19 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
       const section=node(doc,'section',{class:'search'}),top=node(doc,'div',{class:'search-top'}),title=node(doc,'strong');
       top.append(title,graphic(button(free()?'关闭已知查找':'关闭派生查找',closeFrameSearch),'close'));section.append(top);
       const input=node(doc,'input',{'aria-label':'已知聊天查找输入',placeholder:'输入项目、聊天名称或已保存片段','data-focus-key':'search-input',type:'search',maxlength:'200'});input.value=searchQuery;
-      const results=node(doc,'div',{class:'search-results'});
+      const results=node(doc,'div',{class:'search-results'}),loading=node(doc,'p',{role:'status'},'正在查找已知记录…');
       const display=()=>{
-        title.textContent=title.title=groups.find(g=>g.id===searchTheme)?.name??'查找已知项目与聊天';
-        results.replaceChildren();const found=frameProjection.search;
-        if(frameSearchWaiting||!found||found.query!==searchQuery||found.projectId!==searchTheme||found.offset!==frameSearchOffset){results.append(node(doc,'p',{role:'status'},'正在查找已知记录…'));if(found?.query===searchQuery&&found.projectId===searchTheme)frameListPager(results,'search',found,true);return;}
+        const label=groups.find(g=>g.id===searchTheme)?.name??'查找已知项目与聊天';
+        if(title.title!==label)title.textContent=title.title=label;
+        const found=frameProjection.search;
+        if(frameSearchWaiting||!found||found.query!==searchQuery||found.projectId!==searchTheme||found.offset!==frameSearchOffset){
+          // Remove stale controls on the first edit. The rest of the burst
+          // should not rebuild the same status node or repeat live announcements.
+          const paging=found?.query===searchQuery&&found.projectId===searchTheme;
+          if(!paging&&results.firstChild===loading&&results.lastChild===loading)return;
+          results.replaceChildren(loading);if(paging)frameListPager(results,'search',found,true);return;
+        }
+        results.replaceChildren();
         for(const ref of found.items){
           if(ref.kind==='project'){results.append(projectSearchRow(ref));continue;}
           results.append(row(ref,'search'));
@@ -791,16 +821,21 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
         if(!found.total)results.append(node(doc,'p',{role:'status'},'未找到已知记录。可以继续使用原生搜索。'));
         frameListPager(results,'search',found);
       };
-      let inputComposing=false;
       const commitSearch=()=>{
         if(stopped||roots?.workspace?.scroller!==page||view.mode!=='workspace'||searchQuery===null)return;
         const query=input.value.slice(0,200);if(input.value!==query)input.value=query;
         if(query===searchQuery&&frameSearchOffset===0)return;
         advanceNavigationIntent();searchQuery=query;requestFrameSearch(0,'search-edit');display();
       };
-      input.oncompositionstart=()=>{inputComposing=true;};
-      input.oncompositionend=()=>{inputComposing=false;commitSearch();};
-      input.oninput=event=>{if(inputComposing||event?.isComposing||composing)return;commitSearch();};
+      input.addEventListener('keydown',protectSearchEdit);
+      input.addEventListener('beforeinput',protectSearchEdit);
+      // IME can end with an isComposing input and no further input event.
+      // Read only the native value. A trailing identical input is a no-op.
+      input.addEventListener('compositionend',commitSearch);
+      input.oninput=event=>{
+        try{if(!event?.isComposing&&!composing)commitSearch();}
+        finally{endSearchEdit();}
+      };
       section.append(input,node(doc,'p',{},'仅查找已知项目、聊天与已保存片段。更多记录请使用 ChatGPT 搜索聊天。'),results);display();page.append(section);
       frameSearchPaint={page,input,display,context:searchContext(frameProjection)};
     }else if(frameProjection&&view.worksetOpen){
@@ -899,12 +934,13 @@ export function createNavigation({document:doc, adapter, onExit=()=>{}, onManage
     // Refresh all search rows and the project label without detaching the
     // typing target. Scope, policy, presentation and route changes still use
     // the full path. Projection validation and stale-query checks run first.
-    const searchPaint=frameSearchPaint;
+    const searchPaint=frameSearchPaint,nextContext=searchPaint&&dto.search?searchContext(dto):null;
     if(dto.search&&!currentEntry&&!requestContext?.resetScroll&&surface.role==='workspace'&&view?.mode==='workspace'&&
        searchPaint&&searchPaint.page===roots?.workspace?.scroller&&searchPaint.input.isConnected&&searchPaint.input.value===searchQuery&&
-       searchPaint.context===searchContext(dto)){
+       (searchPaint.context===nextContext||confirmsOpenSearch(searchPaint,dto))){
       const focused=focusState();
-      frameProjection=structuredClone(dto);bindFrameGroups(frameProjection);projectionRequest++;frameSearchWaiting=false;searchPaint.display();
+      frameProjection=structuredClone(dto);bindFrameGroups(frameProjection);projectionRequest++;frameSearchWaiting=false;
+      searchPaint.context=nextContext;searchPaint.display();
       // Result controls are replaced even though the typing target survives.
       // Reuse scoped restoration for paging/snippets without refocusing input.
       if(focused&&focused.key!=='search-input')restoreOwnedFocus(focused);

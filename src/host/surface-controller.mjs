@@ -191,7 +191,12 @@ export function createSurfaceController({document:doc,adapter,surface,bridge,ext
   if(resume&&authorized(state)){
    if(state.desiredMode==='workspace'&&!hasProtectedFocus(state))showWorkspace();else{state.mode='reading';ensureReturn(state);}
   }
-  if(state.sidebarDesired!==false&&['workspace','reading'].includes(state.mode)&&authorized(state)&&Date.parse(state.grants.get('sidebar')?.expiresAt)>now())surface.showWorkspace(state.handle,{roles:['sidebar']});
+  if(state.sidebarDesired!==false&&['workspace','reading'].includes(state.mode)&&authorized(state)&&Date.parse(state.grants.get('sidebar')?.expiresAt)>now()){
+   // refreshGeometry already checked this placement and applied pending
+   // scroll/height. Do not reopen or rescan an unchanged, visible sidebar.
+   const visible=surface.backend==='document-flow'&&surface.visibility?.(state.handle)?.sidebar===true&&surface.isRoleCurrent?.(state.handle,'sidebar')===true;
+   if(!visible)surface.showWorkspace(state.handle,{roles:['sidebar']});
+  }
   return true;
  }
  function watchGeometry(state){
@@ -292,7 +297,7 @@ export function createSurfaceController({document:doc,adapter,surface,bridge,ext
   if(['native-change','workspace-geometry','native-layer'].includes(event?.reason)){state.geometryPaused=event.reason!=='native-layer';state.mode='suspended';removeReturn(state);publishSurface(state);return;}
   if(['native-reading','native-input'].includes(event?.reason))state.desiredMode='reading';
   // beforetoggle closes synchronously but still reports the old visibility.
-  // Only revoke old intent here; DOM work and surface reporting wait for toggle.
+  // Revoke intent now. A closed frame may prove the button before toggle.
   if(event?.reason==='native-reading'&&event.phase==='closing'){
    if(current!==state||state.dormant||state.geometryPaused)return;
    if(state.mode==='waiting'){state.resumeMode='reading';state.intentEpoch++;return;}
@@ -420,7 +425,12 @@ export function createSurfaceController({document:doc,adapter,surface,bridge,ext
   unwatchInitialLayout(state);state.mounting=true;
   try{
    state.policyViolation=event=>{if(current!==state||!['frame-src','child-src'].includes(event.effectiveDirective))return;let blocked;try{blocked=new URL(event.blockedURI);}catch{return;}if(blocked.protocol+'//'+blocked.host!==trustedOrigin)return;state.framePolicy=event.disposition==='enforce'?'frame-blocked':'frame-report-only';reportJoin(state);};doc.addEventListener?.('securitypolicyviolation',state.policyViolation);
-   state.handle=await surface.mount(state.context,state.inspection,{onSurrender:event=>nativeSurrender(state,event),onManagementChanged:()=>{const g=state.grants.get('sidebar'),f=state.frames.find(f=>f.role==='sidebar');if(current===state&&valid(state)&&authorized(state)&&g&&Date.parse(g.expiresAt)>now()&&f)f.window.postMessage({type:'VAIWL_UI_MANAGEMENT_CHANGED',role:'sidebar',mountId:state.handle.id,grantId:g.id},trustedOrigin);},onSidebarScroll:scroll=>{const g=state.grants.get('sidebar'),frame=state.frames.find(f=>f.role==='sidebar');if(current===state&&valid(state)&&authorized(state)&&g&&Date.parse(g.expiresAt)>now()&&frame)frame.window.postMessage({type:'VAIWL_UI_SIDEBAR_VIEWPORT',role:'sidebar',mountId:state.handle.id,grantId:g.id,scroll},trustedOrigin);}});if(current!==state){dispose(state,'stale-mount');return null;}
+   state.handle=await surface.mount(state.context,state.inspection,{onSurrender:event=>nativeSurrender(state,event),onReadingFrame:()=>{
+    // This hint is not a grant. Reuse the entire live geometry/return proof,
+    // leaving the regular toggle path intact for later changes and retries.
+    if(current!==state||state.button||state.dormant||state.nativeDispatch||state.geometryPaused||state.mode!=='reading'||state.desiredMode!=='reading'||!authorized(state))return;
+    state.geometryChanged?.();
+   },onManagementChanged:()=>{const g=state.grants.get('sidebar'),f=state.frames.find(f=>f.role==='sidebar');if(current===state&&valid(state)&&authorized(state)&&g&&Date.parse(g.expiresAt)>now()&&f)f.window.postMessage({type:'VAIWL_UI_MANAGEMENT_CHANGED',role:'sidebar',mountId:state.handle.id,grantId:g.id},trustedOrigin);},onSidebarScroll:scroll=>{const g=state.grants.get('sidebar'),frame=state.frames.find(f=>f.role==='sidebar');if(current===state&&valid(state)&&authorized(state)&&g&&Date.parse(g.expiresAt)>now()&&frame)frame.window.postMessage({type:'VAIWL_UI_SIDEBAR_VIEWPORT',role:'sidebar',mountId:state.handle.id,grantId:g.id,scroll},trustedOrigin);}});if(current!==state){dispose(state,'stale-mount');return null;}
    const resolved=state.layoutFailure;state.layoutFailure=null;lastBoundary=null;
    if(surfaceFailureStates.includes(resolved))try{onFailureResolved(resolved);}catch{}
    state.loadedRoles=new Set();state.joinedRoles=new Set();state.moduleRoles=new Set();

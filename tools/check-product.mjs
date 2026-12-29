@@ -20,6 +20,7 @@ process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const directory=mkdtempSync(join(tmpdir(),'vaiwl-check-')),file=join(directory,'result.json');
 const digest=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
 const report={status:'RUNNING',scope:quick?'CORE':'CORE_AND_JOURNEYS',started:new Date().toISOString(),
+ timingEnvironment:process.env.VAIWL_TIMING_ENV==='mac-local-app'?'MAC_LOCAL_APP':'DIRECT',
  realChatGPT:'NOT_RUN',physicalIME:'NOT_RUN',releaseStatus:'NOT_RELEASE_READY',jobs:[]};
 const save=()=>writeFileSync(file,JSON.stringify(report,null,2)+'\n');
 const checkIndex=()=>{
@@ -37,6 +38,8 @@ try{
  report.archiveSha256=candidate.archiveSha256;
  report.buildManifestHash=digest(join(candidate.unpacked,'build-manifest.json'));
  const jobs=[
+  ['speed-contract',['--test','tests/host/panel-speed.test.mjs','tests/host/return-budget.test.mjs']],
+  ['search-editor',['tests/host/ui10-search-early-input-browser.mjs',join(directory,'editor.json')]],
   ['scroll-contract',['--test','tests/host/continuity-renewal.test.mjs']],
   ['continuity-and-project-contract',['--test','tests/host/frame-query-continuity.test.mjs','tests/host/pane-membership-reach.test.mjs']],
   ['membership',['tests/host/membership-renewal-browser.mjs']],
@@ -48,7 +51,9 @@ try{
   ['pane-chat',['tests/host/pane-chat-browser.mjs']],
   ['continuity',['tests/host/continuity-renewal-browser.mjs']],
   ['candidate',['tests/host/project-panel-slot-mv3.mjs','--sustained',...(measure?['--measure-return']:[])]],
+  ...measure?[['pressure',['tests/host/project-panel-slot-mv3.mjs','--measure-return','--pressure']]]:[],
   ...quick?[]:[
+   ['project-thread',['tests/host/project-panel-slot-mv3.mjs','--thread']],
    ['header',['tests/host/reading-return-gap-browser.mjs']],
    ['diagnostic',['tests/host/project-wrapper-diagnostic-mv3.mjs']],
    ['flow',['tests/host/browser-local-mv3.mjs','--flow-only']],
@@ -64,8 +69,13 @@ try{
   const row={name,elapsedMs:Date.now()-start,exit:child.status,log,passed:child.status===0};
   try{
    if(!name.endsWith('-contract')){
-    const summary=JSON.parse(child.stdout.trim().split('\n').at(-1));
-    if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
+    const summary=name==='search-editor'?JSON.parse(readFileSync(join(directory,'editor.json'),'utf8')):JSON.parse(child.stdout.trim().split('\n').at(-1));
+    if(name==='search-editor'){
+     assert.equal(summary.status,'PASS_EARLY_INPUT_RENDERER_SUBCONTRACT_ONLY');
+     for(const mode of ['composition','owner-during-edit','cancelled-edit','revoke-during-edit'])
+      assert(summary.checks.some(c=>c.mode===mode),mode);
+    }
+    else if(name==='membership')assert(summary.checks>=30&&summary.failed.length===0);
     else if(name==='project-reach')assert(summary.checks>=21&&summary.failed.length===0);
     else if(name==='panel-cost'){
      assert.equal(summary.status,'PASS');
@@ -74,6 +84,29 @@ try{
     }
     else if(name==='continuity')assert(summary.nativeFocusPreserved&&summary.reloadScroll>0);
     else assert.equal(summary.status,name==='header'?'PASS_WEB_MECHANISM_ONLY':'PASS');
+    if(name==='project-thread'){
+     assert.equal(summary.buildManifestHash,report.buildManifestHash);
+     const run=JSON.parse(readFileSync(summary.report,'utf8'));
+     assert.equal(run.buildManifestHash,report.buildManifestHash);
+     for(const check of ['project-member-opens-correct-chat','thread-middle-three-heights','reload-matches-native-scroller','thread-after-reload'])
+      assert(run.checks.includes(check),check);
+     assert.equal(run.threadReload.withExtension,run.threadReload.withoutExtension);
+     assert.equal(run.threadReload.hostApplied,10275);
+     row.threadReload=run.threadReload;
+    }
+    if(name==='pressure'){
+     assert.equal(summary.buildManifestHash,report.buildManifestHash);
+     const run=JSON.parse(readFileSync(summary.report,'utf8'));
+     assert.equal(run.buildManifestHash,report.buildManifestHash);
+     row.timingReport=summary.report;
+     report.pressure={cadence:run.cadenceSummary,editing:run.editingSurface,
+      text:run.inputBursts.map(({delay,attempted,valid})=>({delay,attempted,valid}))};
+     assert.deepEqual(run.cadenceSummary.map(c=>c.period),[300,150]);
+     assert.deepEqual(run.inputBursts.map(g=>g.delay),[0,12]);
+     assert(run.inputBursts.every(g=>g.attempted===16&&g.valid===16)&&run.editingSurface.moves===0);
+     console.log(JSON.stringify(report.pressure));
+     assert(run.cadenceSummary.every(c=>c.passed),'Fixed pacing missed a deadline');
+    }
     if(name==='candidate'){
      assert.equal(summary.buildManifestHash,report.buildManifestHash);
      assert.equal(child.status,0);

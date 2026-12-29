@@ -105,6 +105,33 @@ try{
   viewport.setAttribute('tabindex','0');out.interactiveViewportRejected=!ok();viewport.removeAttribute('tabindex');
   args.viewportFocus='native-scroll-region';out.originalNoninteractiveViewportAllowed=ok();delete args.viewportFocus;
   viewport.setAttribute('role','region');viewport.setAttribute('tabindex','0');out.regionWithoutProfileRejected=!ok();args.viewportFocus='native-scroll-region';out.explicitScrollRegionAllowed=ok();
+  // The pane's gutter is beside the entire text column. A whole-column
+  // exclusion must still notice an escaping paragraph, glyph or pseudo.
+  const rail=q('#text'),originalChildren=[...rail.childNodes];
+  q('#hit').setAttribute('data-app-shell-main-pane','');viewport.setAttribute('data-app-action-timeline-scroll','');
+  rail.setAttribute('data-thread-user-message-navigation-content','');
+  rail.innerHTML='<p style="margin:0;height:24px">one</p>'.repeat(260);
+  const fixed={...args,gapPolicy:'first-empty-header-gap',excludedRects:[{x:220,y:52,width:780,height:648}]};
+  viewport.scrollTop=2400;
+  let why=null;
+  fixed.onReject=stage=>{why=stage;};
+  const accepts=()=>{why=null;const slot=gapModule.nativeReturnGapRect(fixed);return slot?.x===236&&slot?.y===60;};
+  out.paragraphGutter=accepts();
+  for(const index of [0,127,128,259]){
+   const target=rail.children[index],old=target.style.cssText;
+   target.style.cssText='margin:0;position:fixed;left:241px;top:64px;width:2px;height:2px;pointer-events:none';
+   out['gutterBox'+index]=!accepts()&&why==='reading-paint-overlap';
+   target.style.cssText='margin:0;position:fixed;left:241px;top:64px;width:0;height:0;font:2px monospace;overflow:visible';
+   out['gutterText'+index]=!accepts()&&why==='reading-paint-overlap';
+   target.style.cssText=old;
+  }
+  const pseudo=document.createElement('style');
+  pseudo.textContent='#text p:last-child::before{content:"x";position:fixed;left:241px;top:64px}';
+  document.head.append(pseudo);out.gutterPseudo=!accepts()&&why==='reading-paint-decoration';pseudo.remove();
+  rail.lastElementChild.append(obstacle);obstacle.style.top='64px';obstacle.style.left='241px';
+  out.gutterNested=!accepts()&&why==='reading-paint-overlap';obstacle.remove();
+  rail.replaceChildren(...originalChildren);rail.removeAttribute('data-thread-user-message-navigation-content');
+  viewport.scrollTop=0;viewport.removeAttribute('data-app-action-timeline-scroll');q('#hit').removeAttribute('data-app-shell-main-pane');
   viewport.focus();out.nativeRegionFocusRetained=document.activeElement===viewport&&ok();
   viewport.setAttribute('role','button');out.actionRoleRejected=!ok();viewport.setAttribute('role','region');
   viewport.setAttribute('tabindex','1');out.positiveTabOrderRejected=!ok();viewport.setAttribute('tabindex','0');
