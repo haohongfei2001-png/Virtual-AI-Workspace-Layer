@@ -65,6 +65,19 @@ test('six-case browser journey retains original assertions plus explicit return 
   [" report.searchDiagnostic.afterReturn=await search.evaluate(node=>globalThis.__vaiwlSnippetQueryProbe.snapshot('after-return',node));\n",'']
  ];
  let comparable=runner;
+ // Preserve the original journey byte-for-byte after independently checking
+ // the additional hit-test helper, exact click sequence and single-request proof.
+ const hitHelper=comparable.slice(comparable.indexOf(' // The out-of-process sidebar'),comparable.indexOf(' const draft=async()=>'));
+ assert.equal(createHash('sha256').update(hitHelper).digest('hex'),'cac14344e13cf448058d9c44618d781b08e962d2606b2d661c19cd9ec6f3ec1f');
+ comparable=comparable.replace(hitHelper,'');
+ const clicks=[...comparable.matchAll(/await clickSidebar\((sidebar|panel),'([^']+)'\);/g)];
+ assert.deepEqual(clicks.map(m=>m[2]),['已保存片段','保存当前选区','返回工作空间','查找已知项目与聊天','已保存片段','定位片段','定位片段','删除片段']);
+ const guardedLocate=" const beforePanelLocate=report.transportSequence;\n await clickSidebar(panel,'定位片段');\n await panel.getByText('已定位片段。',{exact:true}).waitFor({timeout:10000});\n assert.deepEqual(report.transport.filter(r=>r.sequence>beforePanelLocate&&r.type==='HOST_UI_SNIPPET').map(r=>[r.role,r.action,r.ok]),[['sidebar','locate',true]]);\n ";
+ assert.equal(comparable.split(guardedLocate).length,2);
+ comparable=comparable.replace(guardedLocate," await clickSidebar(panel,'定位片段');await panel.getByText('已定位片段。',{exact:true}).waitFor({timeout:10000});");
+ for(const [call,scope,name]of clicks){
+  comparable=comparable.replace(call,"await "+scope+".getByRole('button',{name:'"+name+"',exact:true}).click();");
+ }
  for(const [addition,prior]of passiveChanges){assert.equal(comparable.split(addition).length,2,addition);comparable=comparable.replace(addition,prior);}
  const probeStart=' await page.evaluate(installSnippetsPresentationProbe);\n try{\n';
  const probeEnd=" }finally{\n  try{report.presentationDiagnostic=await page.evaluate(()=>globalThis.__vaiwlSnippetPresentationProbe.finish());}\n  catch{report.presentationDiagnostic={kind:'PASSIVE_PRESENTATION_DIAGNOSTIC_NOT_ACCEPTANCE',status:'UNAVAILABLE'};}\n }\n";

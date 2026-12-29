@@ -77,9 +77,14 @@ try{
  const more=page.locator('.card .more').first();
  assert.equal(await more.innerText(),'再显示 2 条');await more.focus();await page.keyboard.press('Enter');
  await page.waitForFunction(()=>sh.activeElement?.dataset.refId==='p1_5');
+ // A write settling after keyup must not replace the next focus target.
+ const nextAction=await page.locator('.working-set-add').nth(2).elementHandle();
  await page.locator('.working-set-add').first().focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');
  assert.deepEqual(await page.evaluate(()=>writes),[{action:'add',refId:'p0_0'}]);
  await page.locator('.working-set-add').nth(2).focus();await page.keyboard.press('Enter');
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+ assert(await nextAction.evaluate(n=>n.isConnected&&n===all('.working-set-add')[2]&&n.getAttribute('aria-expanded')==='true'),'next menu survived the earlier write');
+ await nextAction.dispose();
  assert.equal(await page.locator('.row-menu button').innerText(),'从工作集移除');
  await page.keyboard.press('Escape');
  assert.equal(await page.evaluate(()=>sh.activeElement===all('.working-set-add')[2]),true);
