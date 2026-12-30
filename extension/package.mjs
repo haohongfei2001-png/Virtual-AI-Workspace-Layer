@@ -64,7 +64,9 @@ export function verifyHost(unpacked){
  if(info.temporaryReadOnly&&readFileSync(join(root,'content.js'),'utf8')!==compileTemporaryContent(root))throw Error('host-package-temporary-content-build-mismatch');
  if(info.browserLocal){
   const fingerprint=packagedBrowserLocalFingerprint(root);
-  if(manifest.version_name!==fingerprint||!readFileSync(join(root,'extension/runtime-build.mjs'),'utf8').includes('export const HOST_BUILD='+JSON.stringify(fingerprint)+';'))throw Error('host-package-build-fingerprint-mismatch');
+  const icon='icons/'+fingerprint+'.png';
+  if(manifest.name!=='VAIWL Free'||manifest.version!=='0.0.0'||Object.hasOwn(manifest,'version_name'))throw Error('host-package-product-version-mismatch');
+  if(manifest.icons?.['128']!==icon||!expected.includes(icon)||info.files[icon]!==info.sourceHashes?.['extension/icon-128.png']||!readFileSync(join(root,'extension/runtime-build.mjs'),'utf8').includes('export const HOST_BUILD='+JSON.stringify(fingerprint)+';'))throw Error('host-package-build-fingerprint-mismatch');
   if(readFileSync(join(root,'content.js'),'utf8')!==compileBrowserLocalContent(root))throw Error('host-package-content-build-mismatch');
  }
  const compiled=compileClassicWorker(root);
@@ -72,7 +74,7 @@ export function verifyHost(unpacked){
  return {status:info.status,releaseStatus:info.releaseStatus,files:expected.length+1};
 }
 export function packageHost(output,options={}){
- const out=resolve(output);if(existsSync(out))throw Error('output-must-be-new');mkdirSync(out,{recursive:true});const unpacked=join(out,'extension');buildHost(unpacked,options);const verified=verifyHost(unpacked),archive=join(out,'vaiwl-free-host-development.zip');writeFileSync(archive,zip(files(unpacked).map(name=>({name,data:readFileSync(join(unpacked,name))}))));const archiveSha256=sha(readFileSync(archive));writeFileSync(join(out,'SHA256SUMS'),archiveSha256+'  vaiwl-free-host-development.zip\n');return {...verified,unpacked,archive,archiveSha256};
+ const out=resolve(output);if(existsSync(out))throw Error('output-must-be-new');mkdirSync(out,{recursive:true});const unpacked=join(out,'extension');buildHost(unpacked,options);const verified=verifyHost(unpacked),filename=options.browserLocal?'VAIWL-Free-'+JSON.parse(readFileSync(join(unpacked,'manifest.json'))).version+'.zip':'vaiwl-free-host-development.zip',archive=join(out,filename);writeFileSync(archive,zip(files(unpacked).map(name=>({name,data:readFileSync(join(unpacked,name))}))));const archiveSha256=sha(readFileSync(archive));writeFileSync(join(out,'SHA256SUMS'),archiveSha256+'  '+filename+'\n');return {...verified,unpacked,archive,archiveSha256};
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const args=process.argv.slice(2),path=value=>typeof value==='string'&&value.trim().length>0&&!value.startsWith('-');

@@ -23,7 +23,7 @@ async function render(initial,browserLocal=false,localState={ok:true},boot=undef
  const find=(nodes,id)=>{for(const e of nodes){if(e.id===id)return e;const nested=find(e.children??[],id);if(nested)return nested;}return null;};
  const byId=id=>id==='status'?node:find(elements,id);
  const document={getElementById:byId,body:{append:e=>{const old=elements.indexOf(e);if(old>=0)elements.splice(old,1);elements.push(e);}},createElement:make};
- chrome.runtime={getManifest:()=>({version_name:environment.registeredBuild??'a'.repeat(64)}),sendMessage:async message=>{calls.push(['control',message]);return localState;}};
+ chrome.runtime={getManifest:()=>({icons:{128:'icons/'+(environment.registeredBuild??'a'.repeat(64))+'.png'}}),sendMessage:async message=>{calls.push(['control',message]);return localState;}};
  await new AsyncFunction('requestLocalReconnect','HOST_CONFIG','readActiveLocalStatus','readActiveLocalLayout','readLocalBoot','validLocalPipeline','createSidebarSnapshot','chrome','document','HOST_BUILD','registeredHostBuild',source.slice(importLine.length))(requestLocalReconnect,{browserLocal},readActiveLocalStatus,readActiveLocalLayout,environment.realBoot?readLocalBoot:async()=>boot,validLocalPipeline,createSidebarSnapshot,chrome,document,'a'.repeat(64),registeredHostBuild);
  return {calls,node,elements,byId,frameReads,change:value=>{current=value;}};
 }

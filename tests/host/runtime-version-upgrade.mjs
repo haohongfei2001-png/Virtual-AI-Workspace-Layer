@@ -59,7 +59,7 @@ try{
     const got=await popup.evaluate(async()=>{
      const [tab]=await chrome.tabs.query({active:true,currentWindow:true}),before=await chrome.webNavigation.getFrame({tabId:tab.id,frameId:0});
      const boot=await chrome.tabs.sendMessage(tab.id,{v:1,type:'HOST_LOCAL_BOOT'},{documentId:before.documentId}),after=await chrome.webNavigation.getFrame({tabId:tab.id,frameId:0});
-     return {boot,tabId:tab.id,documentId:before.documentId,url:before.url,documentStable:before.documentId===after.documentId&&before.url===after.url&&after.documentLifecycle==='active',registeredBuild:chrome.runtime.getManifest().version_name??null};
+     return {boot,tabId:tab.id,documentId:before.documentId,url:before.url,documentStable:before.documentId===after.documentId&&before.url===after.url&&after.documentLifecycle==='active',registeredBuild:chrome.runtime.getManifest().icons?.['128']?.slice(6,-4)??null};
     });
     assert(got.documentStable);assert.equal(got.url,url);assert(!documents.includes(got.documentId));documents.push(got.documentId);
     got.loadedScripts=[];for(const script of scripts){const {scriptSource}=await session.send('Debugger.getScriptSource',{scriptId:script.id});got.loadedScripts.push({path:script.path,sha256:sha(scriptSource)});}

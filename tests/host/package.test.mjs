@@ -42,8 +42,9 @@ test('one-shot main mount diagnostics require an explicit Browser-Local package 
  assert.equal((await import(pathToFileURL(join(plain,'extension/config.mjs')))).HOST_CONFIG.mainMountDiagnostic,undefined);
  assert.equal((await import(pathToFileURL(join(diagnostic,'extension/config.mjs')))).HOST_CONFIG.mainMountDiagnostic,true);
  const plainManifest=json(join(plain,'manifest.json')),diagnosticManifest=json(join(diagnostic,'manifest.json'));
- assert.notEqual(plainManifest.version_name,diagnosticManifest.version_name,'different runtime configurations have different registered identities');
- assert.deepEqual({...plainManifest,version_name:null},{...diagnosticManifest,version_name:null});
+ assert.equal(plainManifest.name,'VAIWL Free');assert.equal(plainManifest.version,'0.0.0');assert.equal(plainManifest.version_name,undefined);
+ assert.notEqual(plainManifest.icons['128'],diagnosticManifest.icons['128'],'different runtime configurations have different registered identities');
+ assert.deepEqual({...plainManifest,icons:null},{...diagnosticManifest,icons:null});
  assert.equal(verifyHost(diagnostic).status,'HOST_IMPLEMENTATION_UNVERIFIED');
  assert.throws(()=>buildHost(join(dir,'unbound'),{mainMountDiagnostic:true}),/main-mount-diagnostic-browser-local-only/);
  assert.throws(()=>buildHost(join(dir,'mistyped'),{browserLocal:true,mainMountDiagnostic:'true'}),/main-mount-diagnostic-browser-local-only/);

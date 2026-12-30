@@ -18,7 +18,11 @@ test('version fence verifier refuses old BOOT bytes even after their inventory h
 });
 test('version fence actual BOOT sender and registered manifest carry one build',t=>{
  const out=fixture(t),content=readFileSync(join(out,'content.js'),'utf8'),manifest=JSON.parse(readFileSync(join(out,'manifest.json'))),build=/\bbuild="([a-f0-9]{64})"/.exec(content)?.[1];
- assert.match(build,/^[a-f0-9]{64}$/);assert.equal(manifest.version_name,build);
+ assert.match(build,/^[a-f0-9]{64}$/);assert.equal(manifest.icons['128'],'icons/'+build+'.png');
+ assert.equal(verifyHost(out).status,'HOST_IMPLEMENTATION_UNVERIFIED');
+ manifest.icons['128']='icons/'+'b'.repeat(64)+'.png';
+ rewrite(out,'manifest.json',JSON.stringify(manifest));
+ assert.throws(()=>verifyHost(out),/fingerprint/);
 });
 test('version fence content bootstrap cannot import a different-generation module graph',t=>{
  const out=fixture(t),content=readFileSync(join(out,'content.js'),'utf8');
@@ -27,7 +31,7 @@ test('version fence content bootstrap cannot import a different-generation modul
 });
 for(const role of ['workspace','sidebar'])test('version fence frame '+role+' rejects a different registered generation before any ready or start',()=>{
  const source=readFileSync(new URL('../../extension/'+role+'.mjs',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');let started=0,ready=0;
- const invoke=()=>new Function('createFreeFrameClient','HOST_CONFIG','runtimeBuildMatches','window','chrome','document',source)(()=>({start(){started++;}}),{browserLocal:true,origin:'https://chatgpt.com'},runtimeBuildMatches,{parent:{postMessage(){ready++;}}},{runtime:{getManifest:()=>({version_name:'b'.repeat(64)})}},{querySelector:()=>null});
+ const invoke=()=>new Function('createFreeFrameClient','HOST_CONFIG','runtimeBuildMatches','window','chrome','document',source)(()=>({start(){started++;}}),{browserLocal:true,origin:'https://chatgpt.com'},runtimeBuildMatches,{parent:{postMessage(){ready++;}}},{runtime:{getManifest:()=>({icons:{128:'icons/'+'b'.repeat(64)+'.png'}})}},{querySelector:()=>null});
  assert.throws(invoke,/runtime-build-mismatch/);assert.equal(started,0);assert.equal(ready,0);
 });
 for(const path of ['extension/worker-source.mjs','extension/content-bootstrap.js'])test('version fence private build source cannot become a public resource: '+path,t=>{
